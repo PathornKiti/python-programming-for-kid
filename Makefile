@@ -20,7 +20,7 @@ else
 	ACTIVATE_HINT := source $(VENV)/bin/activate
 endif
 
-.PHONY: help setup check-python notebook lab start activate lesson clean journey maze
+.PHONY: help setup check-python notebook lab start activate lesson clean journey maze game
 
 help:
 	@echo "🐢 Py's Python Adventure"
@@ -32,6 +32,7 @@ help:
 	@echo "  make start      Open the lessons in Jupyter Notebook"
 	@echo "  make lesson     Same as make start"
 	@echo "  make maze       Play Lesson 11: Maze Runner (pygame window)"
+	@echo "  make game       Play Ember Woods: forest survival (pygame window)"
 	@echo "  make journey    Show the happy learning path"
 	@echo ""
 	@echo "Other helpers:"
@@ -71,6 +72,9 @@ lab:
 
 maze:
 	$(VENV_PYTHON) lessons/11_maze_runner/maze_runner.py
+
+game:
+	$(VENV_PYTHON) games/ember_woods/main.py
 
 journey:
 	@echo "🐢 Student journey"

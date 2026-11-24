@@ -88,6 +88,7 @@ py -3 -m venv .venv
 * `make help` — show the friendly command menu.
 * `make setup` — one-time grown-up setup for macOS or Windows with Make.
 * `make start` — open the `lessons/` folder so the student can choose a lesson.
+* `make game` — play **Ember Woods**, the pixel-art survival game (pygame window).
 * `make journey` — print the learning path.
 * `make clean` — remove the local `.venv` toolbox and notebook caches.
 
@@ -97,6 +98,16 @@ More setup notes and troubleshooting are in [`SETUP.md`](SETUP.md).
 
 See [`lessons/README.md`](lessons/README.md) for the full path from
 "what is a cell?" to "build your own turtle art."
+
+## Bonus game: Ember Woods 🔥🌲
+
+[`games/ember_woods/`](games/ember_woods/README.md) is a full pixel-art
+forest survival game written in plain Python: day/night life, six biomes
+hidden behind mist that a campfire upgrade pushes back, lost scouts to
+rescue, clothes, weapons and gear, and save slots. Kids play it, then **hack** it: every rule is
+a variable, list or dictionary they already know from the lessons. Its
+README has eight "Code Quests" that link each lesson to a change in the
+game. Run it with `make game`.
 
 ## For grown-ups: design notes
 

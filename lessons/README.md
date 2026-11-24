@@ -36,3 +36,7 @@ building blocks (`celebrate`, `try_again`, `check_answer`, `quiz`, `badge`).
 
 **Exception:** Lesson 11 is a standalone **pygame** script, not a
 notebook — see its [README](11_maze_runner/README.md) for how to run it.
+
+**Bonus:** [Ember Woods](../games/ember_woods/README.md) is a pixel-art
+survival game kids can mod as they go. Its "Code Quests" line up with
+lessons 02, 04/07, 05, 10 and 12.
