@@ -5,7 +5,7 @@ families.py -- a critter FACTORY!  80 families, 3 critters in each.
 🧒 KID ZONE: this is the best file to change. Invent your OWN critters!
 
 Every line of FAMILIES makes a whole family: a baby, a teenager and a
-grown-up. The computer builds their pictures out of parts:
+grown-up. The computer builds their 3D models out of parts (see models.py):
 
     names    baby, teenager, grown-up
     type     leaf, fire, water, rock, spark, ice, shadow, wild or star
@@ -159,125 +159,6 @@ def build_family(row):
     return family
 
 
-# ================================================================ drawing them from parts
-# Each part is the LEFT HALF of a picture (the right edge is the middle).
-# You don't need outlines: the computer adds them.
-BODIES = {      # how wide the body is, from top to bottom
-    "round":  [3, 5, 6, 6, 6, 6, 6, 6, 5, 4],
-    "tall":   [3, 4, 5, 5, 4, 5, 5, 5, 5, 4],
-    "wide":   [3, 5, 6, 7, 7, 7, 7, 7, 7, 6],
-    "drop":   [2, 3, 4, 5, 6, 6, 7, 7, 6, 5],
-    "square": [5, 6, 6, 6, 6, 6, 6, 6, 6, 6],
-    "ghost":  [3, 5, 6, 6, 6, 6, 6, 6, 6, 6],
-}
-TOPS = {
-    "none":    [],
-    "cat":     ["..1.....", "..11....", "..141..."],
-    "bunny":   ["..11....", "..14....", "..14....", "..14....", "..11...."],
-    "bear":    [".11.....", ".141....", "..11...."],
-    "horns":   [".4......", ".44.....", "..44....", "...4...."],
-    "antler":  ["4..4....", "4.44....", ".44.....", "..44...."],
-    "leaf":    ["...44...", "..4444.4", "....4444", ".......4"],
-    "flame":   [".......5", ".....4.5", "....4455", "...44555", "...44445"],
-    "fin":     [".......4", "......44", ".....444", ".....444"],
-    "crown":   ["...5...5", "...55.55", "...55555"],
-    "antenna": ["...5....", "...44...", ".....4..", ".....4.."],
-    "shroom":  [".....444", "...44544", "..444444", ".4544454", ".4444444"],
-    "tuft":    [".....4.4", "....4444", ".....444"],
-    "star":    [".......5", ".....555", "......55", ".....5.."],
-    "crystal": ["...4....", "..44..45", "..454.45", "...44445"],
-    "feather": ["......4.", ".....45.", "....445.", ".....44."],
-    "bow":     ["..44....", ".4544..5", ".45444.5", "..44...."],
-    "halo":    ["....5555", "...5....", "....5555", "........"],
-    "curl":    ["....44..", "...4..4.", "......4.", ".....44."],
-    "horn":    [".......5", ".......5", "......55", "......55"],
-}
-SIDES = {
-    "none":   [],
-    "wings":  ["4.......", "44......", "444.....", "4544....", "44544...", ".4444...", "..444..."],
-    "bat":    ["4.......", "44.4....", "44444...", "44444...", "4.44....", "...4...."],
-    "fins":   ["44......", "444.....", ".444....", "..44...."],
-    "arms":   ["11......", "111.....", "121.....", "111.....", "555....."],
-    "leaves": [".44.....", "4444....", ".4444...", "...44..."],
-    "spikes": ["5.......", ".4......", "........", "5.......", ".4......"],
-    "legs":   ["1.......", "11......", ".2......", "1.......", "11......", ".2......"],
-}
-
-
-def build_picture(row, age):
-    """Stack the parts on a 16 x 8 grid, then draw an outline around them."""
-    _, _, _, _, _, body, tops, side, mark, _, _, _ = row
-    height = [8, 10, 11][age]
-    widest = [5, 6, 7][age] - (1 if side in ("wings", "bat", "leaves", "arms", "legs", "fins") else 0)
-    shape = BODIES[body]
-    widths = [max(1, round(shape[int(y * len(shape) / height)] * widest / max(shape))) for y in range(height)]
-    first = 15 - height                                 # the row where the head starts
-    grid = [["."] * 8 for _ in range(16)]
-
-    def paint(part, top):
-        for y, line in enumerate(part):
-            for x, letter in enumerate(line):
-                if letter != "." and 0 <= top + y < 16:
-                    grid[top + y][x] = letter
-
-    paint(SIDES[side], first + height // 2 - 2)
-    for y, w in enumerate(widths):
-        for x in range(8 - w, 8):
-            part = y / height
-            letter = "1"
-            if part > 0.86 or x == 8 - w and part > 0.4:
-                letter = "2"                                          # shadow
-            elif mark == "belly" and part > 0.55 and x >= 8 - w + 2:
-                letter = "3"
-            elif mark == "mask" and 0.25 < part < 0.62 and x >= 8 - w + 1:
-                letter = "3"
-            elif mark == "stripes" and y % 3 == 1 and x < 8 - w + 3 and part > 0.1:
-                letter = "4"
-            elif mark == "spots" and (x * 3 + y * 5) % 11 == 0:
-                letter = "4"
-            elif mark == "plates" and y % 3 == 2 and part > 0.5:
-                letter = "2"
-            grid[first + y][x] = letter
-    if body == "ghost":                                               # a wavy bottom
-        for x in (1, 2, 5, 6):
-            grid[first + height - 1][x] = "."
-    for name in tops[age].split("+"):
-        paint(TOPS[name], first + 1 - len(TOPS[name]))
-
-    # The face: big cute eyes for babies, serious eyes for grown-ups.
-    eye = first + max(2, int(height * 0.36))
-    left = 8 - min(widths[eye - first], 6) + 1
-    left = min(left, 4)
-    if age == 0:
-        grid[eye][left], grid[eye][left + 1] = "k", "w"
-        grid[eye + 1][left], grid[eye + 1][left + 1] = "k", "k"
-        grid[eye + 2][left] = "5"
-    elif age == 1:
-        grid[eye][left], grid[eye][left + 1] = "w", "k"
-        grid[eye + 1][left], grid[eye + 1][left + 1] = "k", "k"
-    else:
-        grid[eye - 1][left], grid[eye - 1][left + 1] = "k", "k"
-        grid[eye][left], grid[eye][left + 1], grid[eye][left + 2] = "w", "k", "k"
-    mouth = eye + (2 if age == 0 else 3)
-    if side == "wings" and mark in ("belly", "none"):                 # birds get a beak
-        grid[mouth - 1][7], grid[mouth][7] = "5", "5"
-        grid[mouth - 1][6] = "5"
-    elif age == 2:
-        grid[mouth][5], grid[mouth][6], grid[mouth][7] = "w", "k", "k"
-    else:
-        grid[mouth][7] = "k"
-
-    # Outline: every empty pixel that touches the critter turns dark.
-    def filled(x, y):
-        x = 15 - x if x > 7 else x
-        return 0 <= x < 8 and 0 <= y < 16 and grid[y][x] != "."
-    edge = [(x, y) for y in range(16) for x in range(8) if not filled(x, y)
-            and any(filled(x + dx, y + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))]
-    for x, y in edge:
-        grid[y][x] = "k"
-    return ["".join(line) for line in grid]
-
-
 def build_colours(main, special, age):
     """Five colours out of two: older critters are a little darker."""
     def mix(a, b, part):
@@ -313,11 +194,11 @@ def add_families(critters):
     critters["hushmaw"].update(hp=85, attack=42, defense=54, speed=46, catch=0.0)
 
 
-def add_pictures(art, colours):
-    """Put every family's picture into CRITTER_ART (unless you drew your own there)."""
+def add_looks(looks, colours):
+    """Tell art.py what every critter here is made of (unless art.py knows already)."""
     rows = [(row, age, key(row[0][age])) for row in FAMILIES for age in range(3)]
     rows += [(row, 2, key(row[0][2])) for _, row in EXTRA] + [(HUSHMAW, 2, "hushmaw")]
     for row, age, name in rows:
-        if name not in art:
-            art[name] = build_picture(row, age)
+        if name not in looks:
+            looks[name] = (row[5], row[6][age], row[7], row[8], age)
             colours[name] = build_colours(row[9], row[10], age)

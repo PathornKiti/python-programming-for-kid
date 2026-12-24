@@ -2,18 +2,19 @@
 painter.py -- draws everything you see. It never changes the game itself.
 """
 import math
+import weakref
 
 import pygame
 
 import settings
-from art import ArtBox
-from critters import CRITTERS, TYPE_COLOURS
+from art import FRAMES, TURNS, WIND, ArtBox
+from critters import CRITTERS, MOVES, TYPE_COLOURS
 from farm import CROPS, is_crop
-from fighters import BURST_RANGE, STAGE
+from fighters import BURST_RANGE, STAGE, type_bonus
 from items import ITEMS, THINGS
 from lands import AROUND, LANDS
 from lighting import Lighting
-from scenery import Scenery
+from scenery import Scenery, element
 from settings import SCREEN_HEIGHT, SCREEN_WIDTH, TILE
 from story import CHAPTERS, QUESTS
 
@@ -23,6 +24,11 @@ PANEL = (40, 46, 62)
 PANEL_LIGHT = (66, 78, 106)
 EDGE = (110, 132, 176)
 INK = (20, 20, 30)
+SKILL_RECTS = [pygame.Rect(SCREEN_WIDTH // 2 - 354 + i * 178, SCREEN_HEIGHT - 134, 172, 46) for i in range(4)]
+FLAT = ("wood_floor", "nest", "door_mat", "stairs_up", "stairs_down", "portal")     # these lie on the ground
+SEE_THROUGH = ("oak", "pine", "snow_pine", "palm", "burnt_tree")                    # when you stand behind them
+SHADOWS = {"oak": (42, 18), "palm": (40, 16), "bush": (32, 12), "tall_grass": (28, 8), "torch": (14, 7), "star_gate": (84, 26),
+           "cave": (100, 26), "gate": (34, 10), "shrine": (48, 20)}
 
 HELP = [
     ("WASD / arrows", "walk"),
@@ -30,14 +36,16 @@ HELP = [
     ("E / right mouse", "use what's in front of you, or what you hold"),
     ("Q", "throw a charm to catch a critter"),
     ("1-9 / mouse wheel", "choose what you hold"),
+    ("1-4 or click", "in a fight: use one of your critter's 4 skills"),
     ("C  B  T  K  M", "craft, bag, team, critter book, map"),
+    ("R", "swap: call the next critter in your team"),
     ("J", "jobs: the fastest way to grow strong"),
     ("Hoe, seeds, can", "farm: dig, plant, water, sleep, pick"),
-    ("ESC / F5", "pause / save"),
+    ("ESC / F5 / F11", "pause / save / full screen"),
     ("", ""),
-    ("", "Your critters fight all by themselves! Bonk a wild critter to"),
-    ("", "start. When it gets dizzy, throw a charm. Strong types do double"),
-    ("", "damage (gold numbers). In trouble? Run away, or hide behind walls."),
+    ("", "Bonk a wild critter to start a fight. Click skills! Without them your"),
+    ("", "critter only tackles, dodges, or runs away. Green skills do double"),
+    ("", "damage. When the wild critter gets dizzy, throw a charm!"),
 ]
 
 
@@ -49,12 +57,13 @@ class Painter:
         self.small = pygame.font.Font(None, 19)
         self.big = pygame.font.Font(None, 42)
         self.huge = pygame.font.Font(None, 100)
-        self.art = ArtBox(LANDS, ITEMS)
+        self.art = ArtBox()
         self.scenery = Scenery()
         self.lighting = Lighting((SCREEN_WIDTH, SCREEN_HEIGHT))
         self.shade = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-        self.shadow = pygame.Surface((26, 9), pygame.SRCALPHA)
-        pygame.draw.ellipse(self.shadow, (0, 0, 0, 70), self.shadow.get_rect())
+        self.looks = weakref.WeakKeyDictionary()    # who -> [x, y, which way it looks]
+        self.last_time = self.dt = 0.0
+        self.sidestep = 0.0         # 0 to 1: a step to the side, to swing at something above or below you
         self.rows = []              # where the menu rows are, for the mouse
         self.bar_start = 0
         self.notice = ""
@@ -128,34 +137,58 @@ class Painter:
             self.draw_map()
         else:
             self.draw_world()
-            if not g.menus:
+            if g.evolving and not g.menus:
+                self.draw_evolving(*g.evolving[0])
+            elif not g.menus:
                 self.draw_hud()
         self.rows = []
         if g.menus:
             self.draw_menu(g.menus[-1])
 
     # ================================================================ the world
+    def put(self, picture, x, y):
+        self.screen.blit(picture.img, (round(x) - picture.x, round(y) - picture.y))
+
+    def put_shadow(self, x, y, w, h):
+        img = self.art.shadow(int(w), int(h))
+        self.screen.blit(img, (round(x + w * 0.08) - img.get_width() // 2, round(y) - img.get_height() // 2))
+
+    def look(self, who, at=None, speed=11):
+        """Which way somebody looks (0 to 15). Everybody turns smoothly, towards where they
+        walk, or towards the spot `at` when they stand still."""
+        x, y, angle = self.looks.get(who, (who.x, who.y, 0.0))
+        dx, dy = who.x - x, who.y - y
+        walking = 0.3 < math.hypot(dx, dy) < 40
+        if at and not walking:
+            dx, dy = at[0] - who.x, at[1] - who.y
+        if walking or at:
+            turn = (math.atan2(dx, dy) - angle + math.pi) % math.tau - math.pi
+            angle += turn * min(1, self.dt * speed)
+        self.looks[who] = (who.x, who.y, angle)
+        return round(angle / math.tau * TURNS) % TURNS, walking
+
     def draw_world(self):
         g, art, world, screen = self.game, self.art, self.game.world, self.screen
+        self.dt, self.last_time = max(0.0, min(0.1, g.time - self.last_time)), g.time
         cam_x, cam_y = self.camera()
+        if g.shake > 0 and not g.menus and not g.evolving:
+            power = 9 * g.shake ** 2 * settings.SHAKE
+            cam_x += round(math.sin(g.time * 71) * power)
+            cam_y += round(math.cos(g.time * 59) * power * 0.8)
         first_x, first_y = max(0, cam_x // TILE), max(0, cam_y // TILE)
         screen.fill((24, 22, 32))
         last_x = min(world.size, (cam_x + SCREEN_WIDTH) // TILE + 1)
         last_y = min(world.size, (cam_y + SCREEN_HEIGHT) // TILE + 1)
-        wave = int(g.time * 2)
-        standing = []                       # things to draw, sorted by their feet
+        wave = int(g.time * 5) % 8
+        flat, standing = [], []             # standing things get sorted by their feet
         for ty in range(first_y, last_y):
             for tx in range(first_x, last_x):
                 ground = world.ground[ty][tx]
                 if ground == "void":
                     continue
-                if ground == "path":
-                    img = art.path[(tx * 7 + ty * 13) % 3]
-                elif ground == "land":
-                    img = art.ground[world.land[ty][tx]][(tx * 5 + ty * 11 + tx * ty) % 4]
-                else:
-                    img = (art.water if ground == "water" else art.lava)[(wave + tx + ty) % 4]
-                screen.blit(img, (tx * TILE - cam_x, ty * TILE - cam_y))
+                picture = art.path if ground == "path" else art.ground[world.land[ty][tx]] if ground == "land" else \
+                    (art.water if ground == "water" else art.lava)[wave]
+                screen.blit(picture, (tx * TILE - cam_x, ty * TILE - cam_y), art.spot(tx, ty))
         for ty in range(first_y, last_y):                   # after all the tiles, so edges overlap
             for tx in range(first_x, last_x):
                 if world.ground[ty][tx] != "void":
@@ -165,23 +198,31 @@ class Painter:
                 obj = world.objects.get((tx, ty))
                 if obj is None or obj["kind"] == "wall_part":
                     continue
-                if obj["kind"] == "soil" or is_crop(obj["kind"]):
-                    at = (tx * TILE - cam_x, ty * TILE - cam_y)
-                    screen.blit(art.farm["wet_soil" if obj["wet"] else "soil"], at)
-                    if obj["kind"] != "soil":
-                        crop = obj["kind"][:-5]
-                        step = 2 if obj["age"] >= CROPS[crop]["days"] else min(obj["age"], 1)
-                        screen.blit(art.farm[crop, step], at)
-                elif obj["kind"] in art.FLAT:   # flat things lie under everyone
-                    screen.blit(art.things[obj["kind"]], (tx * TILE - cam_x, ty * TILE - cam_y))
-                else:
-                    standing.append(((ty + 1) * TILE - (6 if not THINGS[obj["kind"]]["solid"] else 0), "thing", (tx, ty), obj))
+                kind, x, y = obj["kind"], tx * TILE - cam_x + TILE // 2, (ty + 1) * TILE - cam_y
+                if kind == "soil" or is_crop(kind):
+                    self.put(art.blocks["wet_soil" if obj["wet"] else "soil"][0], x, y)
+                if kind in FLAT:
+                    flat.append((art.blocks[kind][0] if kind in art.blocks else art.things[kind], x, y))
+                elif kind != "soil":
+                    standing.append(((ty + 1) * TILE - (0 if THINGS[kind]["solid"] else 8), "thing", (tx, ty), obj))
+                    if kind not in art.blocks:
+                        if "regrow" not in obj:
+                            self.put_shadow(x, y - (10 if kind not in ("cave",) and not kind.endswith("_door") and kind != "cabin" else 2),
+                                            *SHADOWS.get(kind, (100, 20) if kind.endswith("_door") or kind == "cabin" else (32, 14)))
+                    elif (tx, ty + 1) not in world.objects:
+                        self.put_shadow(x, y, 38, 14)
+        for picture, x, y in flat:
+            self.put(picture, x, y)
         if not g.menus:
             pos = g.facing_tile()
-            pygame.draw.rect(screen, (255, 255, 255), (pos[0] * TILE - cam_x, pos[1] * TILE - cam_y, TILE, TILE), 1,
-                             border_radius=4)
+            pygame.draw.rect(screen, (255, 255, 255), (pos[0] * TILE - cam_x + 1, pos[1] * TILE - cam_y + 1, TILE - 2, TILE - 2), 1,
+                             border_radius=9)
         standing += [(c.y, "critter", None, c) for c in g.wild + g.squad()]
-        standing.append((g.player.y, "player", None, g.player))
+        p, feet = g.player, g.player.y
+        thing = world.thing_at(p.aim) if p.swing > 0 and p.action == "hit" else None
+        if thing and (p.aim[1] == p.tile[1] or thing["kind"] not in art.blocks and thing["kind"] not in SEE_THROUGH):
+            feet = max(feet, (p.aim[1] + 1) * TILE + 1)     # the tool lands ON the thing, not behind it
+        standing.append((feet, "player", None, p))
         standing.sort(key=lambda s: s[0])
         self.target = g.catch_target()
         for _, what, pos, thing in standing:
@@ -194,19 +235,25 @@ class Painter:
 
         for x, y, radius, colour in g.rings:
             fade = 1 - radius / BURST_RANGE
-            pygame.draw.circle(screen, colour, (int(x - cam_x), int(y - cam_y - 8)), int(radius), 2 + int(8 * fade))
+            pygame.draw.ellipse(screen, colour, (x - cam_x - radius, y - cam_y - 6 - radius * 0.65, radius * 2, radius * 1.3), 2 + int(8 * fade))
         for shot in g.shots:
-            x, y = int(shot["x"] - cam_x), int(shot["y"] - cam_y)
-            pygame.draw.circle(screen, INK, (x, y), 7)
-            pygame.draw.circle(screen, shot["colour"], (x, y), 5)
-            pygame.draw.circle(screen, (255, 255, 255), (x - 1, y - 2), 2)
+            x, y = shot["x"] - cam_x, shot["y"] - cam_y
+            angle = -math.degrees(math.atan2(shot["vy"], shot["vx"]))
+            img = pygame.transform.rotozoom(art.shots[MOVES[shot["move"]]["type"]], angle, 1.1 + 0.1 * math.sin(g.time * 30))
+            screen.blit(img, img.get_rect(center=(x, y)))
         for throw in g.throws:
-            screen.blit(art.icons[throw["charm"]], (throw["x"] - cam_x - 12, throw["y"] - cam_y - 12))
-        for x, y, _, _, _, colour in g.particles:
-            screen.fill(colour, (x - cam_x, y - cam_y, 4, 4))
+            icon = pygame.transform.rotozoom(art.icon(throw["charm"]), -g.time * 900 % 360, 1)
+            screen.blit(icon, icon.get_rect(center=(throw["x"] - cam_x, throw["y"] - cam_y)))
+        for x, y, _, _, life, colour in g.particles:
+            size = 1.5 + 4 * life
+            pygame.draw.circle(screen, tuple(c * 3 // 5 for c in colour), (x - cam_x, y - cam_y + 1), size)
+            pygame.draw.circle(screen, colour, (x - cam_x, y - cam_y), size * 0.8)
 
+        for kind, x, y, seconds in g.effects:
+            if seconds >= 0:
+                element(screen, kind, x - cam_x, y - cam_y, min(1, seconds * 2))
         self.scenery.air(screen, g, cam_x, cam_y)
-        p = g.player
+        self.scenery.weather(screen, g, cam_x, cam_y, self.dt)
         lights = []
         for tx, ty in world.lights:
             x, y = world.tile_center(tx, ty)
@@ -214,37 +261,77 @@ class Painter:
             if -radius < x - cam_x < SCREEN_WIDTH + radius and -radius < y - cam_y < SCREEN_HEIGHT + radius:
                 lights.append((x - cam_x, y - cam_y, radius + math.sin(g.time * 8 + tx) * 3))
         lights.append((p.x - cam_x, p.y - cam_y - 10, 190 if g.helper() == "fire" else 80))
-        self.lighting.draw(screen, g.darkness(), lights)
+        dark = g.darkness()
+        self.lighting.draw(screen, dark, lights)
+        if dark > 0.1 and world.kind == "island":           # somebody is home!
+            for tx, ty in world.lights:
+                kind = world.objects[tx, ty]["kind"]
+                if not kind.endswith("_door") and kind != "cabin":
+                    continue
+                x, y = tx * TILE - cam_x + TILE // 2, (ty + 1) * TILE - cam_y
+                if -80 < x < SCREEN_WIDTH + 80 and -60 < y < SCREEN_HEIGHT + 100:
+                    level = int(dark * 5) / 5 * (0.94 if math.sin(g.time * 5 + tx * 3) > 0.7 else 1)       # like a fire
+                    window = art.light(46, 42, (int(120 * level), int(76 * level), int(20 * level)))
+                    floor = art.light(64, 34, (int(84 * level), int(52 * level), int(12 * level)))
+                    for side in (-27, 27):
+                        screen.blit(window, (x + side - 23, y - 38), special_flags=pygame.BLEND_RGB_ADD)
+                        screen.blit(floor, (x + side - 32, y - 6), special_flags=pygame.BLEND_RGB_ADD)
 
         for words, x, y, life, colour in g.floaters:
             self.text(words, x - cam_x, y - cam_y, colour, self.small, center=True, alpha=min(1, life * 2))
 
     def draw_thing(self, pos, obj, cam_x, cam_y):
-        kind = obj["kind"]
+        g, art, kind = self.game, self.art, obj["kind"]
         tx, ty = pos
         if "regrow" in obj:
-            img = self.art.regrowing.get(kind)
-            if img is None:
+            left = {"bush": "bush_empty", "rock": "rubble"}.get(kind, "stump" if kind in SEE_THROUGH else None)
+            if left is None:
                 return
+            picture = art.things[left]
+        elif kind in art.blocks:
+            looks = art.blocks[kind]
+            picture = looks[(tx * 7 + ty * 13) % len(looks)]
+        elif kind in art.plants:                    # the wind blows across the island in waves
+            wind = math.sin(g.time * 1.7 - tx * 0.55 - ty * 0.3) * 0.65 + math.sin(g.time * 3.1 + tx * 1.9) * 0.35
+            if g.world.kind == "island":
+                wind = wind * (0.6 + 0.4 * self.scenery.falling["rain"]) + 0.3 * self.scenery.falling["rain"]
+            picture = art.plants[kind][round((max(-1, min(1, wind)) + 1) / 2 * (WIND - 1))]
+        elif is_crop(kind):
+            crop = kind[:-5]
+            picture = art.crops[crop, 2 if obj["age"] >= CROPS[crop]["days"] else min(obj["age"], 1)]
         elif kind == "planter" and obj["ripe_in"] > 0:
-            img = self.art.empty_planter
+            picture = art.things["planter_empty"]
         else:
-            img = self.art.things["person " + obj["who"] if kind == "person" else kind]
-        x = tx * TILE - cam_x + (TILE - img.get_width()) // 2
-        y = (ty + 1) * TILE - cam_y - img.get_height()
-        digging = self.game.digging.get(pos)
-        if digging and self.game.player.swing > 0:
-            x += int(math.sin(self.game.time * 70) * 2)
-        if "regrow" not in obj and kind in ("oak", "pine", "snow_pine", "palm", "burnt_tree", "bush", "rock", "cactus"):
-            self.screen.blit(self.scenery.shadow, (tx * TILE - cam_x - 1, (ty + 1) * TILE - cam_y - 10))
-        self.screen.blit(img, (x, y))
-        if kind == "star_gate" and len(self.game.gems) == len(AROUND):
-            glow = 40 + int(20 * math.sin(self.game.time * 4))
-            pygame.draw.circle(self.screen, (170 + glow, 130 + glow, 220), (tx * TILE - cam_x + 16, y + 44), 24)
-        if kind == "shrine" and obj["land"] in self.game.gems:
-            self.text("done", tx * TILE - cam_x + 16, y - 8, "good", self.small, center=True)
+            picture = art.things["person " + obj["who"] if kind == "person" else kind]
+        x, y = tx * TILE - cam_x + TILE // 2, (ty + 1) * TILE - cam_y - (10 if kind == "person" else 0)
+        digging, p = g.digging.get(pos), g.player
+        if digging and p.action == "hit" and p.aim == pos and 0 < p.swing < p.swing_time / 2:
+            x += math.sin(g.time * 70) * 5 * p.swing / p.swing_time         # it shakes AFTER the tool lands
+        hiding = kind in SEE_THROUGH and "regrow" not in obj and abs(p.x - cam_x - x) < 22 and y - 58 < p.y - cam_y < y - 8
+        if hiding:
+            picture.img.set_alpha(130)
+        self.put(picture, x, y)
+        if hiding:
+            picture.img.set_alpha(255)
+        if kind == "star_gate" and len(g.gems) == len(AROUND):
+            glow = 40 + int(20 * math.sin(g.time * 4))
+            pygame.draw.ellipse(self.screen, (170 + glow, 130 + glow, 220), (x - 20, y - 70, 40, 52))
+        if kind == "shrine" and obj["land"] in g.gems:
+            self.text("done", x, y - 62, "good", self.small, center=True)
         if digging:
-            self.bar(tx * TILE - cam_x + 4, (ty + 1) * TILE - cam_y + 2, 24, digging / THINGS[kind]["hp"], (240, 220, 140), 3)
+            self.bar(x - 12, y + 2, 24, digging / THINGS[kind]["hp"], (240, 220, 140), 3)
+
+    def in_water(self, who):
+        tx, ty = who.tile
+        world = self.game.world
+        return world.in_bounds(tx, ty) and world.ground[ty][tx] == "water" and not world.thing_at((tx, ty))
+
+    def put_swimmer(self, img, picture, x, y, deep):
+        """Only the part above the water, with a ripple around it."""
+        left, top = round(x) - picture.x, round(y) - picture.y + deep
+        self.screen.blit(img, (left, top), (0, 0, img.get_width(), picture.y - deep + 2))
+        wide = 24 + 3 * math.sin(self.game.time * 4)
+        pygame.draw.ellipse(self.screen, (206, 236, 250), (x - wide / 2, y - 3, wide, 9), 2)
 
     def draw_critter(self, c, cam_x, cam_y):
         g, screen = self.game, self.screen
@@ -253,32 +340,51 @@ class Painter:
         x, y = c.x - cam_x, c.y - cam_y
         if c.trapped:                       # wobbling inside a charm
             trap = next((t for t in g.traps if t["critter"] is c), None)
-            icon = self.art.icons[trap["charm"] if trap else "charm"]
-            icon = pygame.transform.rotate(icon, math.sin(g.time * 14) * 22)
-            screen.blit(self.shadow, (x - 13, y - 4))
+            icon = self.art.icon(trap["charm"] if trap else "charm")
+            icon = pygame.transform.rotozoom(icon, math.sin(g.time * 14) * 22, 1)
+            self.put_shadow(x, y - 1, 22, 9)
             screen.blit(icon, icon.get_rect(center=(x, y - 10)))
             return
-        scale = 2 + (STAGE[c.species] == 2) + (2 if c.boss else 0)
-        img = self.art.critter(c.species, scale)
-        w, h = img.get_size()
-        hop = abs(math.sin(c.walk_time * 10)) * 4
+        size = (1.0, 1.15, 1.32)[STAGE[c.species]] * (1.7 if c.boss else 1)
+        foe = None
+        if c.awake and (c.angry or not c.wild):                         # look at the one you fight
+            foe = min(g.enemies_of(c), key=lambda e: math.hypot(e.x - c.x, e.y - c.y), default=None)
+        turn, walking = self.look(c, (foe.x, foe.y) if foe else None)
+        frame = int(c.walk_time * 2.2 * FRAMES) % FRAMES if walking else 0
+        if walking:
+            hop = abs(math.sin(c.walk_time * 2.2 * math.tau)) * 3
+        else:
+            hop = 0
+        blink = (g.time + id(c) % 97) % 3.7 < 0.13
         if c.lunge > 0:
-            hop += 6
+            hop += 5
         if c.type == "shadow":
-            hop += 6 + math.sin(g.time * 5 + c.x) * 3
-        screen.blit(pygame.transform.scale(self.shadow, (w - 4, 9)), (x - w / 2 + 2, y - 5))
+            hop += 5 + math.sin(g.time * 5 + c.x * 0.02) * 3
+        picture = self.art.critter(c.species, size, turn if c.awake else 0, frame, c.lunge > 0, blink or not c.awake)
+        img, (w, h) = picture.img, picture.img.get_size()
+        swimming = self.in_water(c) and c.awake
+        if not swimming:
+            self.put_shadow(x, y, 26 * size, 11 * size)
         if c.flash > 0:
             img = img.copy()
-            img.fill((130, 130, 130), special_flags=pygame.BLEND_RGB_ADD)
+            img.fill((110, 110, 110), special_flags=pygame.BLEND_RGB_ADD)
         if not c.awake:                     # dizzy: lying down with stars around
             img = pygame.transform.rotate(img, 90)
-        top = y - img.get_height() + 3 - hop
-        screen.blit(img, (x - img.get_width() / 2, top))
+            top = y - img.get_height() + 5
+            screen.blit(img, (x - img.get_width() / 2, top))
+        elif swimming:
+            top = y - picture.y + 7
+            self.put_swimmer(img, picture, x, y, 7)
+        else:
+            top = y - picture.y - hop
+            screen.blit(img, (round(x) - picture.x, round(top)))
         if c.shield > 0:
-            pygame.draw.circle(screen, (150, 210, 255), (int(x), int(y - h / 2)), h // 2 + 6, 2)
+            pygame.draw.circle(screen, (150, 210, 255), (x, y - h * 0.4), h * 0.5 + 5, 2)
+            pygame.draw.arc(screen, (240, 250, 255), (x - h * 0.42, y - h * 0.82, h * 0.84, h * 0.84), 1.7, 2.8, 3)
         if c.boost > 0:
             for i in range(3):
-                screen.fill((255, 190, 70), (x - 14 + i * 12, top - 4 - (g.time * 40 + i * 9) % 14, 4, 6))
+                at = (x - 12 + i * 12, top - 2 - (g.time * 40 + i * 9) % 14)
+                pygame.draw.polygon(screen, (255, 190, 70), [(at[0] - 4, at[1] + 4), (at[0], at[1] - 3), (at[0] + 4, at[1] + 4)])
         if not c.awake:
             for i in range(3):
                 a = g.time * 5 + i * 2.1
@@ -294,65 +400,90 @@ class Painter:
             charm = g.best_charm()
             if charm and aimed and not boss:
                 chance = int(100 * c.catch_chance(ITEMS[charm]["charm"]))
-                self.text("catch {}%".format(chance), x, y + 12, "gold" if chance >= 50 else "dim", self.small, center=True)
+                self.text("catch {}%".format(chance), x, y + 14, "gold" if chance >= 50 else "dim", self.small, center=True)
         elif not c.wild and (g.in_fight() or c.hp < c.max_hp):
             self.bar(x - 14, top - 7, 28, c.hp / c.max_hp, self.health_colour(c.hp / c.max_hp), 4)
 
     def draw_player(self, cam_x, cam_y):
         g, p = self.game, self.game.player
-        wearing = {}
-        if g.count("warm_coat"):
-            wearing["body"] = "warm_coat"
-        if g.count("iron_armor"):
-            wearing["body"] = "iron_armor"
-        if g.count("lava_boots"):
-            wearing["feet"] = "swift_boots"
-        frame = int(p.walk_time * 8) % 2 if p.moving else 0
-        img = self.art.trainer(p.facing, frame, wearing)
+        dx, dy = {"down": (0, 1), "up": (0, -1), "left": (-1, 0), "right": (1, 0)}[p.facing]
+        action, tool, t = None, None, 0.0
+        if p.swing > 0:
+            action, t = p.action, 1 - p.swing / p.swing_time
+            tool = {"hit": p.tool, "till": "hoe", "water": "can"}.get(action)
+            if p.aim and p.aim != p.tile:
+                x, y = g.world.tile_center(*p.aim)
+                dx, dy = x - p.x, y - p.y
+        strikes = action in ("hit", "till")
+        up_down = strikes and abs(dx) < abs(dy) * 0.6
+        if up_down:                             # turn a bit, so you can see the tool (and don't hide it behind your head)
+            dx = abs(dy) * 0.9
+        self.sidestep += (up_down - self.sidestep) * min(1, self.dt * 16)
+        x, y = p.x, p.y
+        if action:                              # look at what you do, even while you walk
+            self.looks[p] = (x, y, self.looks.get(p, (0, 0, 0.0))[2])
+        turn, _ = self.look(p, (x + dx, y + dy), speed=26 if action else 14)
+        if action == "till":
+            t = 0.36 + t * 0.64                 # the hoe comes down right away
+        coat = "iron_armor" if g.count("iron_armor") else "warm_coat" if g.count("warm_coat") else None
+        picture = self.art.trainer(turn, int(p.walk_time * 2.1 * FRAMES) % FRAMES if p.moving else None,
+                                   "swing" if strikes else action, int(t * 20), tool, g.tier(),
+                                   g.tier() > 0 and tool not in ("pick", "axe"), coat, g.count("lava_boots") > 0)
+        img = picture.img
         if p.hurt > 0:
             img = img.copy()
-            img.fill((130, 0, 0), special_flags=pygame.BLEND_RGB_ADD)
-        x, y = p.x - cam_x, p.y - cam_y
-        tx, ty = p.tile
-        swimming = g.world.ground[ty][tx] == "water" and not g.world.thing_at((tx, ty))
-        if swimming:
-            self.screen.blit(img, (x - 16, y - 20), (0, 0, 32, 20))
-            pygame.draw.ellipse(self.screen, (170, 214, 240), (x - 15, y - 4, 30, 8), 2)
+            img.fill((120, 0, 0), special_flags=pygame.BLEND_RGB_ADD)
+        x, y = p.x - cam_x - 12 * self.sidestep, p.y - cam_y
+        if self.in_water(p):
+            self.put_swimmer(img, picture, x, y, 11)
         else:
-            self.screen.blit(self.shadow, (x - 13, y - 4))
-            self.screen.blit(img, (x - img.get_width() / 2, y - img.get_height() + 4 - 2 * frame))
-        if p.swing > 0.08:
-            picks = [i for i in g.items if "tier" in ITEMS[i]]
-            if picks:
-                icon = self.art.icons[max(picks, key=lambda i: ITEMS[i]["tier"])]
-                dx, dy = {"down": (0, 8), "up": (0, -34), "left": (-22, -14), "right": (22, -14)}[p.facing]
-                icon = pygame.transform.rotate(icon, p.swing * 200 * (1 if p.facing == "left" else -1))
-                self.screen.blit(icon, icon.get_rect(center=(x + dx, y + dy)))
+            self.put_shadow(x, y, 26, 11)
+            self.screen.blit(img, (round(x) - picture.x, round(y) - picture.y))
+        if strikes and tool and 0.44 < t < 0.62:                        # a quick white swoosh
+            a = turn / TURNS * math.tau
+            fx, fy = math.sin(a), math.cos(a) * 0.6
+            arc = [(x + fx * r * math.cos(k), y - 17 + fy * r * math.cos(k) - r * 0.85 * math.sin(k))
+                   for r, ks in ((29, (1.5, 1.1, 0.7, 0.3, -0.1, -0.4)), (22, (-0.4, -0.1, 0.3, 0.7, 1.1))) for k in ks]
+            self.shade.fill((0, 0, 0, 0))
+            pygame.draw.polygon(self.shade, (255, 255, 255, 120), arc)
+            self.screen.blit(self.shade, (x - 50, y - 70), (x - 50, y - 70, 100, 110))
 
     # ================================================================ the information on top
     def draw_hud(self):
         g, p = self.game, self.game.player
         self.panel((12, 12, 190, 74))
-        self.screen.blit(self.art.small["heart"], (18, 16))
+        self.screen.blit(self.art.icon("heart", 22), (19, 17))
         self.bar(48, 23, 142, p.health / settings.MAX_HEALTH, (226, 84, 84), 10)
-        self.screen.blit(self.art.small["food"], (18, 38))
+        self.screen.blit(self.art.icon("food", 24), (18, 39))
         self.bar(48, 45, 142, p.hunger / settings.MAX_HUNGER, (236, 172, 72), 10)
         self.text("{} {}".format("Night" if g.night else "Day", g.day), 48, 63, "white", self.small)
         self.text(("Voices {}/{}" if "star" in g.gems else "Gems {}/{}").format(
             sum(("echo " + a if "star" in g.gems else a) in g.gems for a in AROUND), len(AROUND)), 192, 63, "gold", self.small, right=True)
-        self.screen.blit(self.art.icons["coin"], (210, 14))
+        self.screen.blit(self.art.icon("coin"), (210, 14))
         self.text(str(g.count("coin")), 238, 20, "gold")
 
         for i, c in enumerate(g.squad()):               # your squad, down the left side
             y = 100 + i * 50
             self.panel((12, y, 190, 42))
-            self.screen.blit(self.art.critter(c.species, 2), (16, y + 4))
+            self.screen.blit(self.art.portrait(c.species, 34), (16, y + 4))
             self.text("{}  Lv{}".format(c.name, c.level), 54, y + 4, "white" if c.awake else "dim", self.small)
             if c.awake:
                 self.bar(54, y + 21, 140, c.hp / c.max_hp, self.health_colour(c.hp / c.max_hp), 6)
                 self.bar(54, y + 32, 140, c.xp / c.xp_needed(), (110, 170, 250), 3)
             else:
                 self.text("wakes up in {}s".format(int(c.faint_time) + 1), 54, y + 22, "bad", self.small)
+
+        resting = g.team[settings.SQUAD_SIZE:]          # the others wait in your bag
+        for i, c in enumerate(resting):
+            x, y = 12 + i * 38, 104 + len(g.squad()) * 50
+            self.panel((x, y, 34, 38), PANEL if c.awake else (30, 30, 40))
+            img = self.art.portrait(c.species, 28)
+            if not c.awake:
+                img = pygame.transform.grayscale(img)
+            self.screen.blit(img, (x + 3, y + 2))
+            self.bar(x + 4, y + 32, 26, c.hp / c.max_hp, self.health_colour(c.hp / c.max_hp), 3)
+        if resting:
+            self.text("R: swap", 14, 146 + len(g.squad()) * 50, "dim", self.small)
 
         if g.quest < len(QUESTS):
             quest = QUESTS[g.quest]
@@ -381,8 +512,83 @@ class Painter:
         if g.banner[1] > 0:
             self.text(g.banner[0], SCREEN_WIDTH / 2, 120, "gold", self.big, center=True, alpha=min(1, g.banner[1]))
         for i, (words, colour, life) in enumerate(reversed(g.messages)):
-            self.text(words, 16, SCREEN_HEIGHT - 92 - i * 19, colour, self.small, alpha=min(1, life))
+            self.text(words, 16, SCREEN_HEIGHT - (152 if g.in_fight() else 92) - i * 19, colour, self.small, alpha=min(1, life))
         self.draw_hotbar()
+        if g.in_fight():
+            self.draw_skills()
+
+    def skill_at(self, pos):
+        """Which skill button is under the mouse? (0 to 3, or None)"""
+        if not self.game.in_fight():
+            return None
+        return next((i for i, rect in enumerate(SKILL_RECTS) if rect.collidepoint(pos)), None)
+
+    def draw_skills(self):
+        """Four big buttons: click one (or press 1 to 4) and your critter does it."""
+        g, c = self.game, self.game.team[0]
+        foe = min(g.enemies_of(c), key=lambda e: math.hypot(e.x - c.x, e.y - c.y), default=None)
+        skills = c.skills()
+        later = sorted((level, move) for level, move in c.info["moves"].items() if level > c.level)
+        over = self.skill_at(pygame.mouse.get_pos()) if self.mouse_used else None
+        for i, rect in enumerate(SKILL_RECTS):
+            if i >= len(skills):                            # not learned yet
+                self.panel(rect, (30, 32, 44))
+                if i - len(skills) < len(later):
+                    level, move = later[i - len(skills)]
+                    self.text(MOVES[move]["name"], rect.x + 32, rect.y + 6, "dim")
+                    self.text("at level {}".format(level), rect.x + 32, rect.y + 27, "dim", self.small)
+                continue
+            move, info = skills[i], MOVES[skills[i]]
+            wait, ready = c.rests.get(move, 0), move not in c.rests and c.awake
+            colour = TYPE_COLOURS[info["type"]]
+            self.panel(rect, tuple((p * 2 + q) // 3 for p, q in zip(PANEL, colour)) if ready else PANEL)
+            if wait:                                        # it fills up again
+                part = 1 - wait / info["rest"]
+                pygame.draw.rect(self.screen, PANEL_LIGHT, (rect.x, rect.y, int(rect.w * part), rect.h), border_radius=7)
+            pygame.draw.circle(self.screen, INK, (rect.x + 17, rect.centery), 12)
+            pygame.draw.circle(self.screen, colour, (rect.x + 17, rect.centery), 10)
+            self.text(str(i + 1), rect.x + 17, rect.centery, font=self.small, center=True)
+            self.text(info["name"], rect.x + 34, rect.y + 6, "white" if ready else "dim")
+            words, how = {"heal": "heals", "shield": "blocks", "boost": "hits harder"}.get(info.get("does")), "dim"
+            if words is None:
+                bonus = type_bonus(info["type"], foe.type) if foe else 1
+                words, how = ("super strong!", "good") if bonus > 1 else ("weak here", "bad") if bonus < 1 else ("power {}".format(info["power"]), "dim")
+            self.text("{:.0f}s".format(wait + 0.5) if wait else words, rect.x + 34, rect.y + 27, "white" if wait else how, self.small)
+            if move == c.order or (i == over and ready):
+                pygame.draw.rect(self.screen, COLOURS["gold"], rect, 3, border_radius=7)
+
+    def draw_evolving(self, old, new, t):
+        """The big moment: your critter glows, changes shape again and again, and then..."""
+        screen, art, cx, cy = self.screen, self.art, SCREEN_WIDTH // 2, 290
+        colour = TYPE_COLOURS[CRITTERS[new]["type"]]
+        self.shade.fill((12, 12, 30, int(225 * min(1, t * 3))))
+        screen.blit(self.shade, (0, 0))
+        done = t > 3.0
+        for i in range(12):                                             # rays of light
+            a, size = i * math.tau / 12 + t * 0.7, 420 * min(1, t / 3) if not done else 420
+            points = [(cx, cy)] + [(cx + math.cos(a + d) * size, cy + math.sin(a + d) * size) for d in (-0.09, 0.09)]
+            pygame.draw.polygon(screen, tuple(int(c * (0.55 if done else 0.3)) for c in colour), points)
+        for r in (150, 128, 106):
+            pygame.draw.circle(screen, tuple(int(c * (1.5 - r / 150)) for c in colour), (cx, cy), r * min(1, t * 2))
+        if done:
+            species, white = new, max(0.0, 1 - (t - 3.0) * 1.6)
+        else:
+            species = new if t > 0.9 and math.sin(1.6 * t ** 3) > 0 else old           # faster and faster
+            white = min(1.0, t / 0.9)
+        img = art.portrait(species, 190).copy()
+        img.fill((int(255 * white),) * 3 + (0,), special_flags=pygame.BLEND_RGBA_ADD)
+        grow = 1 + 0.12 * math.sin(t * 9) * (not done) + (0.25 * max(0, 1 - (t - 3) * 4) if done else 0)
+        img = pygame.transform.rotozoom(img, 0, grow)
+        screen.blit(img, img.get_rect(center=(cx, cy)))
+        for i in range(26 if done else 10):                             # sparkles: in at first, then out
+            part = (t * 0.9 + i * 0.137) % 1
+            r = 60 + 260 * (part if done else 1 - part)
+            a = i * 2.4 + t * 0.4
+            pygame.draw.circle(screen, (255, 244, 190) if i % 2 else (255, 255, 255), (cx + math.cos(a) * r, cy + math.sin(a) * r), 1 + 3 * (1 - part))
+        if done:
+            self.text("{} evolved into {}!".format(CRITTERS[old]["name"], CRITTERS[new]["name"]), cx, 490, "gold", self.big, center=True)
+        else:
+            self.text("What? {} is changing!".format(CRITTERS[old]["name"]), cx, 490, "white", self.big, center=True)
 
     def draw_arrow(self, tile):
         """An arrow around the trainer that points to the next goal."""
@@ -411,7 +617,7 @@ class Painter:
             chosen = i < len(shown) and shown[i] == holding
             self.panel(rect, PANEL_LIGHT if chosen else PANEL)
             if i < len(shown):
-                self.screen.blit(self.art.icons[shown[i]], (rect.x + 8, rect.y + 6))
+                self.screen.blit(self.art.icon(shown[i]), (rect.x + 7, rect.y + 5))
                 self.text(str(g.items[shown[i]]), rect.right - 3, rect.bottom - 14, font=self.small, right=True)
             if chosen:
                 pygame.draw.rect(self.screen, COLOURS["gold"], rect, 2, border_radius=7)
@@ -480,7 +686,7 @@ class Painter:
                 pygame.draw.rect(self.screen, COLOURS["gold"], rect, 2, border_radius=6)
             x = rect.x + 10
             if "icon" in choice:
-                self.screen.blit(self.art.icons[choice["icon"]], (x, rect.y + 5))
+                self.screen.blit(self.art.icon(choice["icon"]), (x, rect.y + 4))
                 x += 34
             self.text(choice["label"], x, rect.y + 9, "white" if on else "dim")
             if choice.get("note"):
@@ -503,9 +709,9 @@ class Painter:
         self.text(title, SCREEN_WIDTH / 2, 125, "gold", self.big, center=True)
         y = 180
         if "species" in page:
-            pic = self.art.critter(page["species"], 9)
+            pic = self.art.portrait(page["species"], 140)
             pygame.draw.circle(self.screen, TYPE_COLOURS[CRITTERS[page["species"]]["type"]], (SCREEN_WIDTH // 2, y + 66), 84)
-            self.screen.blit(pic, (SCREEN_WIDTH / 2 - 72, y - 6))
+            self.screen.blit(pic, (SCREEN_WIDTH / 2 - 70, y - 4))
             y += 170
         for words in page["lines"]:
             for line in self.wrap(words, 580, self.font):
@@ -522,16 +728,16 @@ class Painter:
         y = rect.y + 20
         if "species" in choice:
             species = choice["species"]
-            pic = self.art.critter(species, 10)
+            pic = self.art.portrait(species, 156)
             pygame.draw.circle(self.screen, TYPE_COLOURS[CRITTERS[species]["type"]] if not choice.get("hidden")
                                else PANEL_LIGHT, (rect.centerx, y + 80), 92)
             if choice.get("hidden"):                      # not met yet: only a dark shape
                 pic = pic.copy()
                 pic.fill((26, 28, 40), special_flags=pygame.BLEND_RGB_MIN)
-            self.screen.blit(pic, (rect.centerx - 80, y))
+            self.screen.blit(pic, (rect.centerx - 78, y + 2))
             y += 184
         elif "icon" in choice:
-            self.screen.blit(pygame.transform.scale(self.art.icons[choice["icon"]], (96, 96)), (rect.centerx - 48, y))
+            self.screen.blit(self.art.icon(choice["icon"], 96), (rect.centerx - 48, y))
             y += 116
         for words in choice.get("lines", []):
             for line in self.wrap(words, rect.width - 40, self.font):
@@ -541,21 +747,29 @@ class Painter:
     # ================================================================ title and map
     def draw_title(self):
         t = self.game.time
-        self.screen.fill((116, 196, 236))
-        pygame.draw.circle(self.screen, (255, 236, 150), (780, 110), 52)
+        screen, art = self.screen, self.art
+        for y in range(0, 440, 8):
+            screen.fill((96 + y // 5, 176 + y // 9, 240), (0, y, SCREEN_WIDTH, 8))
+        for r, colour in ((66, (190, 226, 226)), (56, (255, 236, 150)), (46, (255, 244, 186))):
+            pygame.draw.circle(screen, colour, (780, 110), r)
         for i in range(5):
             x = (i * 260 + t * 14) % (SCREEN_WIDTH + 200) - 100
-            for dx, r in ((0, 26), (28, 34), (62, 24)):
-                pygame.draw.circle(self.screen, (240, 248, 252), (int(x + dx), 90 + i % 3 * 46), r)
-        pygame.draw.ellipse(self.screen, (98, 172, 92), (-200, 420, 800, 500))
-        pygame.draw.ellipse(self.screen, (116, 188, 98), (300, 440, 1000, 500))
+            for colour, up in (((206, 226, 242), 0), ((246, 251, 255), 5)):
+                for dx, r in ((0, 26), (28, 34), (62, 24)):
+                    pygame.draw.circle(screen, colour, (x + dx, 90 + i % 3 * 46 - up), r - up / 2)
+        for colour, *hill in (((78, 150, 96), 380, 340, 900, 500), ((92, 168, 92), -260, 380, 900, 500), ((116, 188, 98), 200, 440, 1100, 500)):
+            pygame.draw.ellipse(screen, tuple(min(255, c + 22) for c in colour), hill)
+            pygame.draw.ellipse(screen, colour, (hill[0], hill[1] + 7, *hill[2:]))
+        for kind, x, y in (("pine", 700, 372), ("pine", 742, 364), ("oak", 880, 364), ("oak", 70, 402), ("pine", 118, 396), ("elder_door", 806, 402),
+                           ("oak", 16, 432), ("bush", 170, 426), ("rock", 690, 470), ("oak", 930, 484)):
+            self.put(art.things[kind], x, y)
         parade = ["sproutle", "cindpup", "drizzlet", "zapkit", "bumbun", "flurrit"]
         for i, species in enumerate(parade):
-            x = 60 + i * 158
-            hop = abs(math.sin(t * 3 + i)) * 14
-            if len(self.game.menus) == 1 and 230 < x < 640:
+            x, hop = 90 + i * 156, abs(math.sin(t * 3 + i)) * 14
+            if len(self.game.menus) == 1 and 260 < x < 700:
                 continue                                  # behind the menu
-            self.screen.blit(self.art.critter(species, 5), (x, 520 - hop))
+            self.put_shadow(x, 600, 80 - hop, 28)
+            self.put(art.critter(species, 3.0, round(math.sin(t * 0.8 + i) * 2) % TURNS, int(t * 8) % FRAMES), x, 600 - hop)
         if len(self.game.menus) == 1:
             self.text("CRITTER ISLE", SCREEN_WIDTH / 2, 170, "white", self.huge, center=True)
             self.text("Catch.  Craft.  Build.  Explore.", SCREEN_WIDTH / 2, 240, "gold", self.big, center=True)

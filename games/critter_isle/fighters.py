@@ -2,13 +2,16 @@
 fighters.py -- the BRAIN of every critter: walking, fighting and learning.
 ==========================================================================
 
-You only control the trainer. Critters decide everything else by
-themselves! About 60 times a second each one asks simple questions:
+Wild critters decide everything by themselves! About 60 times a second each
+one asks simple questions:
 
     Am I hurt?            -> use Quick Nap, or Harden
     Is a move ready?      -> pick the one that will hurt most
     Is it close enough?   -> attack!   if not -> run closer
     Is a shot coming?     -> maybe dodge
+
+YOUR critter is different: it waits for you to click one of its 4 skills. Until
+you do, it only tackles, dodges, or runs away when it is badly hurt (see `obey`).
 
 It's all if / elif / else (Lesson 5) and dictionaries (Lesson 14).
 """
@@ -92,11 +95,13 @@ class Critter(Walker):
 
     def reset(self):
         """Things that don't get saved."""
+        self.order = None           # the skill you clicked
         self.rests = {}             # move -> seconds until it's ready again
         self.busy = random.uniform(0.2, 0.7)
         self.shield = self.boost = 0.0
         self.flash = self.lunge = 0.0
         self.dodge = (0, 0, 0.0)
+        self.detour = (1, 0.0)      # which side to walk around a wall, and for how long
         self.dizzy = 0.0
         self.faint_time = 0.0
         self.trapped = False        # inside a charm right now
@@ -128,6 +133,10 @@ class Critter(Walker):
     def moves(self):
         known = [move for level, move in sorted(self.info["moves"].items()) if level <= self.level]
         return known[-MAX_MOVES:]
+
+    def skills(self):
+        """The (up to) 4 skills on the buttons. Tackle isn't one: it does that by itself."""
+        return [move for move in self.moves() if move != "tackle"]
 
     def stars(self, move):
         return sum(self.uses.get(move, 0) >= need for need in MASTERY_USES)
@@ -209,7 +218,18 @@ class Critter(Walker):
             return True
         step = min(speed * dt, gap) * (-1 if away else 1)
         self.walk_time += dt
-        return self.move(world, (x - self.x) / gap * step, (y - self.y) / gap * step, swim)
+        dx, dy = (x - self.x) / gap * step, (y - self.y) / gap * step
+        side, left = self.detour
+        if left > 0:                                        # walking around something
+            self.detour = (side, left - dt)
+            if self.move(world, -dy * side, dx * side, swim):
+                return True
+            self.detour = (-side, left - dt)                # a wall here too: try the other way
+        old_x, old_y = self.x, self.y
+        moved = self.move(world, dx, dy, swim)
+        if not away and distance(old_x, old_y, self.x, self.y) < abs(step) * 0.3:
+            self.detour = (random.choice((-1, 1)), 0.5)
+        return moved
 
     def wander(self, world, dt):
         dx, dy, left = self.stroll
@@ -245,6 +265,15 @@ class Critter(Walker):
             return MOVES[move]["power"] * bonus * (1 + MASTERY_BONUS * self.stars(move))
         return max(attacks, key=score)
 
+    def obey(self, game, gap):
+        """What YOUR critter does: your order first, or else something simple."""
+        if self.order and self.order not in self.rests:
+            return self.order
+        scared = self.hp / self.max_hp < settings.RUN_AWAY and game.time % 6 < 4       # brave again for 2 seconds
+        if scared and gap < 150:
+            return "run"
+        return None if "tackle" in self.rests else "tackle"
+
     def fight(self, dt, game, target, swim=False):
         """One tiny slice of a fight against `target` (a critter or the trainer)."""
         dx, dy, left = self.dodge
@@ -253,7 +282,13 @@ class Critter(Walker):
             self.move(game.world, dx * 230 * dt, dy * 230 * dt, swim)
             return
         gap = distance(self.x, self.y, target.x, target.y)
-        move = self.choose_move(target)
+        if self is game.team[0] and not settings.AUTO_SKILLS:
+            move = self.obey(game, gap)
+        else:
+            move = self.choose_move(target)
+        if move == "run":
+            self.step_to(game.world, target.x, target.y, self.speed(), dt, swim, away=True)
+            return
         if move is None:                                    # nothing ready: keep back a little
             if gap < 70:
                 self.step_to(game.world, target.x, target.y, self.speed() * 0.6, dt, swim, away=True)
@@ -269,6 +304,8 @@ class Critter(Walker):
     def use_move(self, game, move, target):
         info = MOVES[move]
         self.rests[move] = info["rest"]
+        if move == self.order:
+            self.order = None
         self.busy = 0.6
         if not self.wild:
             before = self.stars(move)

@@ -7,15 +7,17 @@ game.py -- the heart of Critter Isle: what happens, moment by moment.
         update(dt)        # move everything a tiny bit
         draw()            # paint the picture (see painter.py)
 
-Fights happen right here in the world. You control ONLY the trainer; the
-critters think for themselves (see fighters.py).
+Fights happen right here in the world. You walk, swing your tool and click your
+critter's 4 skills; the rest it does by itself (see fighters.py).
 
 Every menu is a list of choices. Each choice is a dictionary with a
 "label" and a "do" -- the function to call when it's picked.
 """
 import math
+import os
 import random
 import sys
+import warnings
 
 import pygame
 
@@ -37,6 +39,10 @@ FACING = {"down": (0, 1), "up": (0, -1), "left": (-1, 0), "right": (1, 0)}
 CHARMS = ["charm", "iron_charm", "star_charm"]
 DIZZY_SECONDS = 7
 DOORS = ("shop_door", "clinic_door", "elder_door", "arena_door", "cabin", "cave")
+CHIPS = {"bush": (84, 160, 78), "tall_grass": (122, 194, 88), "cactus": (92, 166, 92), "coal_block": (58, 54, 70),
+         "iron_block": (236, 160, 104), "crystal_block": (120, 222, 248), "star_block": (255, 150, 206)}
+EVOLVE_SECONDS = 5.0
+HIT_SECONDS = 0.28          # one swing of your tool. It lands exactly halfway!
 STEP_ON = ("door_mat", "stairs_up", "stairs_down", "portal")    # walk onto these to travel
 ELDER_SAYS = [
     "Fire beats leaf, leaf beats water, water beats fire. Easy as one, two, three!",
@@ -58,14 +64,25 @@ class Trainer(Walker):
         self.hunger = settings.MAX_HUNGER
         self.facing = "down"
         self.moving = False
-        self.walk_time = self.swing = self.hurt = 0.0
+        self.walk_time = self.hurt = 0.0
+        self.action = None          # what your arms are doing: "hit", "till", "water", "throw", "reach" or "eat"
+        self.swing = self.swing_time = 0.0      # seconds left, and how long the whole action takes
+        self.aim = self.tool = None             # the tile you're hitting, and what with
+
+    def act(self, action, seconds, aim=None, tool=None):
+        """Start moving your arms (painter.py shows it)."""
+        self.action, self.swing, self.swing_time, self.aim, self.tool = action, seconds, seconds, aim, tool
 
 
 class Game(FarmLife):
     def __init__(self):
         pygame.init()
         pygame.display.set_caption("Critter Isle")
-        self.screen = pygame.display.set_mode((settings.SCREEN_WIDTH, settings.SCREEN_HEIGHT))
+        # SCALED: we always paint the same size, and pygame stretches it to fit the window.
+        os.environ.setdefault("SDL_RENDER_SCALE_QUALITY", "linear")         # smooth, not blocky
+        self.screen = pygame.display.set_mode((settings.SCREEN_WIDTH, settings.SCREEN_HEIGHT),
+                                              pygame.SCALED | pygame.RESIZABLE)
+        self.fit_window()
         self.clock = pygame.time.Clock()
         self.painter = Painter(self)
         self.time = 0.0
@@ -105,8 +122,11 @@ class Game(FarmLife):
         self.wild, self.shots, self.throws, self.traps = [], [], [], []
         self.particles, self.floaters, self.rings, self.messages = [], [], [], []
         self.boss_fight = None
+        self.effects = []               # little shows of leaves, sparks...: [type, x, y, seconds so far]
+        self.shake = 0.0                # how much the screen shakes right now
+        self.evolving = []              # critters that are changing: [old species, new species, seconds so far]
         self.digging = {}
-        self.hit_wait = self.spawn_wait = 0.0
+        self.spawn_wait = 0.0
         self.banner = ("", 0.0)
         self.to_read = []               # story pages waiting for you: (title, pages)
         self.land_name = None
@@ -192,8 +212,10 @@ class Game(FarmLife):
         self.end_boss_fight()
         self.wild, self.shots, self.throws, self.traps = [], [], [], []
         self.particles, self.floaters, self.rings, self.digging = [], [], [], {}
+        self.effects = []
         self.world = self.scene(name)
         self.player.x, self.player.y = x, y
+        self.player.swing = 0.0                         # don't finish an old swing in a new place
         self.spawn_wait = 1.0
         self.land_name = None
         self.gather_team()
@@ -289,6 +311,18 @@ class Game(FarmLife):
         if not self.night:
             return 0.5 * max(0.0, 1 - left / 20)
         return min(0.95, 0.5 + 0.45 * self.phase / 12, 0.95 * left / 12)
+
+    def weather(self):
+        """What falls from the sky where you stand: "rain", "snow", "embers" or None."""
+        if self.world.kind != "island":
+            return None
+        land = self.world.land_at(self.player.x, self.player.y)
+        if land in ("snow", "volcano"):
+            return "snow" if land == "snow" else "embers"
+        luck = random.Random("{} rain {}".format(self.seed, self.day))      # the same all day long
+        wet = self.day > 1 and luck.random() < settings.RAINY_DAYS
+        start = luck.uniform(20, settings.DAY_LENGTH - 100)
+        return "rain" if wet and land != "desert" and not self.night and start < self.phase < start + 90 else None
 
     def in_fight(self):
         return any(c.angry for c in self.wild)
@@ -452,6 +486,19 @@ class Game(FarmLife):
             c.reset() if c.awake else None
             c.x, c.y = self.player.x - 12 + 12 * i, self.player.y + 4
 
+    def next_friend(self):
+        """Call the next critter that is awake. The one who was out goes to the back of the line."""
+        if self.world.ground[self.player.tile[1]][self.player.tile[0]] == "water" and self.team[0].awake:
+            self.say("Not while you are swimming!")
+            return
+        for i, c in enumerate(self.team):
+            if i and c.awake:
+                self.team = self.team[i:] + self.team[:i]
+                c.x, c.y = self.player.x - 14, self.player.y + 4
+                self.poof(c.x, c.y - 10, TYPE_COLOURS[c.type], 14)
+                self.float_text("Go, {}!".format(c.name), c.x, c.y - 44, "good")
+                return
+
     def heal_team(self):
         for c in self.team + self.ranch:
             c.hp, c.faint_time = c.max_hp, 0.0
@@ -465,8 +512,9 @@ class Game(FarmLife):
             self.evolve(critter)
 
     def evolve(self, critter):
-        old = critter.name
+        old, species = critter.name, critter.species
         critter.evolve()
+        self.evolving.append([species, critter.species, 0.0])
         self.dex[critter.species] = "caught"
         self.track("evolved", critter.species)
         self.banner = ("{} evolved into {}!".format(old, critter.name), 4.0)
@@ -487,14 +535,31 @@ class Game(FarmLife):
                                 and distance(c.x, c.y, critter.x, critter.y) < 4 * TILE):
                 c.angry = True
 
+    def use_skill(self, number):
+        """You clicked a skill (0 to 3): the critter does it as soon as it can."""
+        c = self.team[0]
+        if not self.in_fight() or not c.awake or number >= len(c.skills()):
+            return
+        move = c.skills()[number]
+        if move in c.rests:
+            self.float_text("Not ready yet!", c.x, c.y - 48, "dim")
+        else:
+            c.order = move
+
     def show_move(self, critter, move):
+        if move == "tackle":
+            return
         if critter.wild and "does" not in MOVES[move]:
             return                                          # too many words on screen!
         colour = TYPE_COLOURS[MOVES[move]["type"]]
         self.float_text(MOVES[move]["name"], critter.x, critter.y - 48, colour)
 
     def burst_ring(self, critter, move):
-        self.rings.append([critter.x, critter.y, 0.0, TYPE_COLOURS[MOVES[move]["type"]]])
+        kind = MOVES[move]["type"]
+        self.rings.append([critter.x, critter.y, 0.0, TYPE_COLOURS[kind]])
+        for i in range(7):
+            self.effects.append([kind, critter.x + math.cos(i * 0.9) * 55, critter.y + math.sin(i * 0.9) * 36, -0.04 * i])
+        self.shake = max(self.shake, 0.5)
 
     def shoot(self, critter, move, target):
         gap = distance(critter.x, critter.y, target.x, target.y) or 1
@@ -506,12 +571,16 @@ class Game(FarmLife):
             target.maybe_dodge(shot)
 
     def land_hit(self, attacker, target, move):
+        self.effects.append([MOVES[move]["type"], target.x, target.y, 0.0])
         if target is self.player:
+            self.shake = max(self.shake, 0.4)
             self.hurt_player(attacker.damage_to_trainer(move))
             return
         amount = attacker.damage_to(target, move)
         bonus = type_bonus(MOVES[move]["type"], target.type)
         colour = "gold" if bonus > 1 else "dim" if bonus < 1 else "white"
+        if bonus > 1 or MOVES[move]["power"] >= 65 or amount >= target.hp:
+            self.shake = max(self.shake, 0.7 if bonus > 1 else 0.45)
         self.float_text("{}{}".format(amount, "!!" if bonus > 1 else ""), target.x, target.y - 28, colour)
         self.poof(target.x, target.y - 12, TYPE_COLOURS[MOVES[move]["type"]], 5)
         self.hurt_critter(target, amount)
@@ -529,6 +598,8 @@ class Game(FarmLife):
         else:
             target.faint_time = settings.WAKE_UP_SECONDS
             self.say("{} fainted! It will wake up soon.".format(target.name), "bad")
+            if target is self.team[0]:
+                self.next_friend()                      # somebody else jumps in
 
     def defeat(self, critter):
         """A wild critter lost: everybody learns something, and it gets dizzy."""
@@ -691,7 +762,7 @@ class Game(FarmLife):
             self.say("Guardians can't be caught!", "bad")
         elif not any(t["target"] is target for t in self.throws):
             self.take(charm)
-            self.player.swing = 0.25
+            self.player.act("throw", 0.3)
             self.throws.append({"x": self.player.x, "y": self.player.y - 18, "target": target, "charm": charm})
 
     def update_catching(self, dt):
@@ -756,13 +827,17 @@ class Game(FarmLife):
         close = distance(x, y, self.player.x, self.player.y) < settings.REACH * TILE
         return pos if close else None
 
-    def hit(self, pos):
-        """SPACE or left click: bonk a critter, or chop / mine a tile."""
-        if self.hit_wait > 0:
+    def start_hit(self, pos):
+        """SPACE or left click: lift your tool. update_player calls hit() when it lands."""
+        if self.player.swing > 0:
             return
-        self.hit_wait = 0.28
+        thing = self.world.thing_at(pos) if pos else None
+        soft = thing and THINGS[thing["kind"]].get("tier") == 0         # wood and plants: use an axe
+        self.player.act("hit", HIT_SECONDS, pos, None if self.tier() == 0 else "axe" if soft else "pick")
+
+    def hit(self, pos):
+        """The tool lands: bonk a critter, or chop / mine a tile."""
         p = self.player
-        p.swing = 0.22
         dx, dy = FACING[p.facing]
         ahead = (p.x + dx * 22, p.y + dy * 22)
         near = [c for c in self.wild if c.awake and not c.trapped and distance(c.x, c.y, *ahead) < 34]
@@ -787,7 +862,7 @@ class Game(FarmLife):
         power = MINING_POWER[self.tier()] * (2 if self.helper() == "rock" else 1)
         self.digging[pos] = self.digging.get(pos, 0) + power
         x, y = self.world.tile_center(*pos)
-        self.poof(x, y, (150, 130, 110), 3)
+        self.poof(x, y - 6, CHIPS.get(thing["kind"], (150, 146, 150) if info["tier"] else (190, 140, 90)), 6)
         if self.digging[pos] >= info["hp"]:
             del self.digging[pos]
             self.world.break_thing(pos)
@@ -800,6 +875,8 @@ class Game(FarmLife):
         """E or right click: use what's in front of you, or what you're holding."""
         thing = self.world.thing_at(pos) if pos else None
         kind = thing["kind"] if thing else None
+        if kind in ("nest", "planter", "chest", "shrine", "totem") or is_crop(kind):
+            self.player.act("reach", 0.35, pos)
         if kind in ("workbench", "furnace"):
             self.open_menu("Craft", self.craft_choices)
         elif kind == "nest":
@@ -856,6 +933,8 @@ class Game(FarmLife):
         info = ITEMS[item]
         p = self.player
         if "tool" in info:
+            if info["tool"] == "water":
+                p.act("water", 0.5, pos)
             (self.till if info["tool"] == "till" else self.water)(pos)
         elif "seed" in info:
             self.plant(item, pos)
@@ -870,6 +949,7 @@ class Game(FarmLife):
             p.hunger = min(settings.MAX_HUNGER, p.hunger + info["food"])
             p.health = min(settings.MAX_HEALTH, p.health + info["food"] / 3)
             self.take(item)
+            p.act("eat", 0.6)
             self.float_text("Yum!", p.x, p.y - 44, "good")
         elif "care" in info:
             hurt = [c for c in self.team if c.awake and c.hp < c.max_hp]
@@ -918,6 +998,7 @@ class Game(FarmLife):
             if any(box.collidepoint(w.x, w.y) for w in [self.player] + self.wild):
                 self.float_text("Someone is in the way!", self.player.x, self.player.y - 44, "bad")
                 return
+        self.player.act("reach", 0.3, pos)
         world.put(pos, {"kind": kind, "ripe_in": settings.PLANTER_SECONDS} if kind == "planter" else {"kind": kind})
         self.take(item)
         self.track("placed", kind)
@@ -1058,6 +1139,7 @@ class Game(FarmLife):
                 {"label": "Story Book", "do": lambda: self.open_menu("Story Book", self.book_choices, side=False)},
                 {"label": "Save", "do": lambda: (self.save(), self.close_menus())},
                 {"label": "How to Play", "do": self.open_help},
+                {"label": "Full screen", "note": "F11", "do": self.full_screen},
                 {"label": "Save and go to title", "do": lambda: (self.save(), self.to_title())}]
 
     def craft_choices(self):
@@ -1131,7 +1213,7 @@ class Game(FarmLife):
                  "XP {} / {}".format(c.xp, c.xp_needed()),
                  "Attack {}   Defense {}   Speed {}".format(
                      *(int(c.info[s] * growth(c.level)) for s in ("attack", "defense", "speed"))), "", "Moves:"]
-        for move in c.moves():
+        for move in ["tackle"] + c.skills():
             stars = c.stars(move)
             lines.append("  {}{}   used {}x".format(MOVES[move]["name"], " +{}".format(stars) if stars else "",
                                                    c.uses.get(move, 0)))
@@ -1141,7 +1223,7 @@ class Game(FarmLife):
     def team_choices(self):
         choices = []
         for i, c in enumerate(self.team + self.ranch):
-            place = "front" if i == 0 else "squad" if i < settings.SQUAD_SIZE else \
+            place = "with you" if i < settings.SQUAD_SIZE else \
                 "resting" if i < len(self.team) else "ranch"
             choices.append({"label": "{}  Lv {}".format(c.name, c.level), "note": place, "species": c.species,
                             "lines": self.critter_lines(c), "bar": c.hp / c.max_hp,
@@ -1166,7 +1248,7 @@ class Game(FarmLife):
             self.back()
 
         evolves = c.info.get("evolves")
-        choices = [{"label": "Put at the front", "on": c is not self.team[0] and not swimming,
+        choices = [{"label": "Come with me!", "on": c is not self.team[0] and not swimming,
                     "do": lambda: move_to(True)}]
         if evolves:
             item = evolves.get("needs")
@@ -1199,6 +1281,26 @@ class Game(FarmLife):
                             "hidden": not known, "lines": lines, "do": lambda: None})
         return choices
 
+    @staticmethod
+    def fit_window():
+        """Make the window as big as looks good on this computer."""
+        wide, tall = pygame.display.get_desktop_sizes()[0]
+        zoom = 0.85 * min(wide / settings.SCREEN_WIDTH, tall / settings.SCREEN_HEIGHT)
+        if zoom > 1:
+            with warnings.catch_warnings():             # pygame wants to rename this one day
+                warnings.simplefilter("ignore")
+                window = pygame.Window.from_display_module()
+            window.size = int(settings.SCREEN_WIDTH * zoom), int(settings.SCREEN_HEIGHT * zoom)
+            window.position = pygame.WINDOWPOS_CENTERED
+
+    def full_screen(self):
+        try:
+            pygame.display.toggle_fullscreen()
+            if not pygame.display.is_fullscreen():
+                self.fit_window()
+        except pygame.error:
+            self.say("This computer can't do full screen.", "bad")
+
     def quit(self):
         if self.world is not None and self.state != "title":
             self.save()
@@ -1212,8 +1314,13 @@ class Game(FarmLife):
                 self.quit()
             if event.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
                 self.painter.mouse_used = True
-            if self.menus:
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
+                self.full_screen()
+            elif self.menus:
                 self.menu_event(event)
+            elif self.state == "play" and self.evolving:
+                if event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN) and self.evolving[0][2] > 1:
+                    self.evolving.pop(0)                # seen it before? skip it
             elif self.state == "map":
                 if event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN):
                     self.state = "play"
@@ -1260,6 +1367,8 @@ class Game(FarmLife):
                 self.open_menu("Craft", self.craft_choices)
             elif key in (pygame.K_t, pygame.K_TAB):
                 self.open_menu("Your Critters", self.team_choices)
+            elif key == pygame.K_r:
+                self.next_friend()
             elif key == pygame.K_b:
                 self.open_menu("Bag", self.bag_choices)
             elif key == pygame.K_k:
@@ -1273,10 +1382,15 @@ class Game(FarmLife):
                 self.save()
             elif key in (pygame.K_ESCAPE, pygame.K_p):
                 self.open_menu("Paused", self.pause_choices, side=False)
+            elif self.in_fight() and pygame.K_1 <= key <= pygame.K_4:
+                self.use_skill(key - pygame.K_1)
             elif pygame.K_1 <= key <= pygame.K_9:
                 self.selected = self.painter.bar_start + key - pygame.K_1
         elif event.type == pygame.MOUSEWHEEL and self.hotbar():
             self.selected = (self.selected - event.y) % len(self.hotbar())
+        elif event.type == pygame.MOUSEBUTTONDOWN and self.painter.skill_at(event.pos) is not None:
+            if event.button == 1:
+                self.use_skill(self.painter.skill_at(event.pos))
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 3:
             self.face_mouse()
             self.use(self.mouse_tile())
@@ -1295,6 +1409,11 @@ class Game(FarmLife):
         if self.state != "title":
             self.played += dt
         if self.state != "play" or self.menus:
+            return
+        if self.evolving:                               # everybody stops to watch
+            self.evolving[0][2] += dt
+            if self.evolving[0][2] > EVOLVE_SECONDS:
+                self.evolving.pop(0)
             return
         self.update_player(dt)
         self.update_clock(dt)
@@ -1346,14 +1465,16 @@ class Game(FarmLife):
                     self.enter(front)
                     return
             p.walk_time += dt
-        for name in ("swing", "hurt"):
-            setattr(p, name, max(0.0, getattr(p, name) - dt))
-        self.hit_wait = max(0.0, self.hit_wait - dt)
+        p.hurt = max(0.0, p.hurt - dt)
+        before, p.swing = p.swing, max(0.0, p.swing - dt)
+        if p.action == "hit" and before > p.swing_time / 2 >= p.swing:
+            self.hit(p.aim)                                 # now it lands!
         if keys[pygame.K_SPACE]:
-            self.hit(self.facing_tile())
-        elif pygame.mouse.get_pressed()[0]:
-            self.face_mouse()
-            self.hit(self.mouse_tile())
+            self.start_hit(self.facing_tile())
+        elif pygame.mouse.get_pressed()[0] and self.painter.skill_at(pygame.mouse.get_pos()) is None:
+            if p.swing <= 0:
+                self.face_mouse()
+            self.start_hit(self.mouse_tile())
 
         p.hunger = max(0.0, p.hunger - settings.HUNGER_PER_SECOND * dt)
         if p.hunger <= 0:
@@ -1450,7 +1571,9 @@ class Game(FarmLife):
                 return
             friends = [f for f in self.squad() if f.awake]
             target = min(friends, key=lambda f: distance(c.x, c.y, f.x, f.y), default=p)
-            if gap < distance(c.x, c.y, target.x, target.y) * 0.6:
+            # They only turn on YOU if you stand much closer. With fewer critters out to
+            # protect you they must be even closer, or every fight would be about the trainer.
+            if gap < distance(c.x, c.y, target.x, target.y) * 0.2 * settings.SQUAD_SIZE:
                 target = p
             c.fight(dt, self, target)
             return
@@ -1471,6 +1594,8 @@ class Game(FarmLife):
                 c.hp = c.max_hp * 0.3
                 c.x, c.y = p.x, p.y
                 self.say("{} woke up!".format(c.name), "good")
+                if not self.team[0].awake:
+                    self.next_friend()
             return
         fighting = self.in_fight()
         if not fighting:
@@ -1483,11 +1608,12 @@ class Game(FarmLife):
             self.poof(c.x, c.y - 10, (240, 240, 250), 6)
             return
         # Friends can always swim, so they never get stuck behind a pond.
-        enemies = [e for e in self.enemies_of(c) if distance(c.x, c.y, e.x, e.y) < 3 * TILE
+        enemies = [e for e in self.enemies_of(c) if e.guard or distance(c.x, c.y, e.x, e.y) < 3 * TILE
                    or self.world.clear_line(c.x, c.y, e.x, e.y)]
         if enemies:
             c.fight(dt, self, min(enemies, key=lambda e: distance(c.x, c.y, e.x, e.y)), swim=True)
             return
+        c.order = None
         if gap > 38 + 24 * i:
             c.step_to(self.world, p.x, p.y, max(c.speed(), 190) if gap > 110 else 155, dt, swim=True)
 
@@ -1517,6 +1643,10 @@ class Game(FarmLife):
                     break
 
     def update_effects(self, dt):
+        self.shake = max(0.0, self.shake - 2.2 * dt)
+        for e in self.effects:
+            e[3] += dt
+        self.effects = [e for e in self.effects if e[3] < 0.5][-40:]
         for q in self.particles:
             q[0] += q[2] * dt
             q[1] += q[3] * dt

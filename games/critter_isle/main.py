@@ -12,8 +12,8 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# Critter Isle borrows three files from its sister game Ember Woods:
-# sprites.py (trees, rocks, the trainer), lighting.py and save_system.py.
+# Critter Isle borrows two files from its sister game Ember Woods:
+# lighting.py and save_system.py.
 # Our own folder comes first, so files with the same name here win.
 sys.path.append(os.path.join(HERE, "..", "ember_woods"))
 

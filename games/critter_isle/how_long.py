@@ -20,6 +20,8 @@ import save_system  # noqa: E402
 save_system.SAVE_FOLDER = tempfile.mkdtemp()
 
 import settings  # noqa: E402
+
+settings.AUTO_SKILLS = True                             # the robot has no mouse
 from critters import CRITTERS  # noqa: E402
 from fighters import Critter  # noqa: E402
 from game import Game  # noqa: E402
@@ -49,7 +51,7 @@ def robot(g, land, level, minutes=8):
     p, target, chase, lost = g.player, None, 0.0, 0.0
     camp = (p.x, p.y)
     for _ in range(int(minutes * 60 / DT)):
-        g.menus, p.health, p.hunger, g.job = [], 100, 100, None
+        g.menus, g.evolving, p.health, p.hunger, g.job = [], [], 100, 100, None
         if not any(c.awake for c in g.team):                # lost! Go home and walk back: 1 minute gone
             lost += 1
             g.heal_team()

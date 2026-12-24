@@ -13,7 +13,8 @@ More KID ZONE files:
     families.py  -- the critter factory: invent your own!
     lands.py     -- the lands of the island, guardians and dungeons
     story.py     -- the story, the quests and the ending
-    art.py       -- all the pixel art
+    art.py       -- what every critter looks like
+    models.py    -- the 3D shapes of everything
 """
 
 # ---------------------------------------------------------------- 🧍 you
@@ -36,10 +37,12 @@ PLANTER_SECONDS = 80        # how long berries take in a planter
 
 # ---------------------------------------------------------------- 🐾 critters
 STARTER_LEVEL = 5
-SQUAD_SIZE = 3              # how many critters walk and fight beside you
-TEAM_SIZE = 6               # more critters than this wait at the ranch
-XP_PER_LEVEL = 32           # XP to level up = this x level x level.
-                            # THE BIG KNOB: 32 is a huge adventure, 3 is a short one!
+SQUAD_SIZE = 1              # how many critters are out with you (press R to swap). Try 3!
+AUTO_SKILLS = False         # True = your critter picks its own skills, so you can just watch
+RUN_AWAY = 0.25             # below 25% health it runs away, until you help it
+TEAM_SIZE = 6               # how many you carry. More critters than this wait at the ranch
+XP_PER_LEVEL = 25           # XP to level up = this x level x level.
+                            # THE BIG KNOB: 25 is a huge adventure, 2 is a short one!
                             # (python how_long.py tells you how long)
 WAKE_UP_SECONDS = 45        # a fainted critter wakes up after this long
 REST_HEAL = 0.03            # out of a fight, critters heal 3% every second
@@ -55,5 +58,6 @@ WORLD_SIZE = 150            # the island is this many tiles wide
 SCREEN_WIDTH = 960
 SCREEN_HEIGHT = 640
 FPS = 60
+SHAKE = 1.0                 # how much big hits shake the screen (0 = not at all)
+RAINY_DAYS = 0.35           # how many days have rain (0 = never, 1 = every day)
 TILE = 32
-PIXEL = 2

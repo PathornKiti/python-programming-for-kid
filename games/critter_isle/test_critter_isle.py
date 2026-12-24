@@ -15,8 +15,9 @@ import save_system  # noqa: E402
 
 save_system.SAVE_FOLDER = tempfile.mkdtemp()        # never touch real saves
 
+import models  # noqa: E402
 import settings  # noqa: E402
-from art import CRITTER_ART, CRITTER_COLOURS  # noqa: E402
+from art import CRITTER_COLOURS, LOOKS  # noqa: E402
 from critters import CRITTERS, HELPERS, MOVES, STARTERS, STRONG  # noqa: E402
 from families import EXTRA, FAMILIES  # noqa: E402
 from fighters import Critter  # noqa: E402
@@ -32,7 +33,9 @@ DT = 1 / 30
 
 def check_data():
     for name, c in CRITTERS.items():
-        assert len(CRITTER_ART[name]) == 16 and all(len(r) == 8 for r in CRITTER_ART[name]), name
+        body, top, side, mark, age = LOOKS[name]
+        assert body in models.BODIES and side in models.SIDES and mark in models.MARKS and age in (0, 1, 2), name
+        assert all(part in models.TOPS for part in top.split("+")), name
         assert len(CRITTER_COLOURS[name]) == 5 and c["type"] in STRONG and c["type"] in HELPERS, name
         assert all(m in MOVES for m in c["moves"].values()) and 1 in c["moves"], name
         assert all(land in LANDS for land in c["lands"]), name
@@ -96,6 +99,138 @@ def check_farm():
     assert g.hearts("arena") == 4 and g.world.thing_at(spot)["kind"] == "soil"
 
 
+def check_actions():
+    """The tool lands in the middle of a swing, and only one critter is out."""
+    pressed, held = pygame.key.get_pressed, {pygame.K_SPACE: True}
+    pygame.key.get_pressed = lambda: type("Keys", (), {"__getitem__": lambda s, k: held.get(k, False)})()
+    g = Game()
+    g.new_game(1, "sproutle")
+    g.wild, g.spawn_wait = [], 999
+    g.check_story = lambda: None                                        # no story pages now
+    g.menus = []
+    p, front = g.player, (g.player.tile[0] + 1, g.player.tile[1])
+    p.facing = "right"
+    g.world.put(front, {"kind": "rock"})
+    g.items["wood_pick"] = 1
+    g.update(0.01)
+    assert p.action == "hit" and p.tool == "pick" and not g.digging      # still lifting it
+    held.clear()
+    for _ in range(40):
+        g.update(0.01)
+    assert g.digging[front] == 2 and p.swing == 0                       # one press = one hit
+    p.act("throw", 0.3)
+    for _ in range(40):
+        g.update(0.01)
+    assert g.digging[front] == 2                                        # throwing never mines
+    pygame.key.get_pressed = pressed
+
+    for species in ("cindpup", "drizzlet"):
+        g.add_critter(Critter(species, 5))
+    assert [c.species for c in g.squad()] == ["sproutle"]
+    g.next_friend()
+    assert [c.species for c in g.team] == ["cindpup", "drizzlet", "sproutle"]
+    g.hurt_critter(g.team[0], 9999)                                     # fainted: the next one jumps in
+    assert g.team[0].species == "drizzlet" and len(g.team) == 3
+    g.hurt_critter(g.team[0], 9999), g.hurt_critter(g.team[0], 9999)
+    assert not any(c.awake for c in g.team)
+    g.team[1].faint_time = 0.01
+    first = g.team[1]
+    g.update(0.02)
+    assert g.team[0] is first and first.awake                           # the first to wake up comes out
+
+
+def check_skills():
+    """Your critter only tackles or runs, until you click one of its 4 skills."""
+    g = Game()
+    g.new_game(1, "sproutle")
+    g.check_story = g.check_quests = lambda: None
+    settings.WILD_CRITTERS, g.menus, p = 0, [], g.player
+    for pos in [(x, y) for x in range(66, 86) for y in range(66, 86)]:
+        g.world.put(pos, None)
+    c = g.team[0] = Critter("sproutle", 13)
+    c.x, c.y = p.x - 20, p.y
+    foe = Critter("titanox", 13, p.x + 60, p.y, wild=True)
+    foe.hp = 9999
+    g.wild = [foe]
+    assert g.painter.skill_at((480, 520)) is None and c.skills() == ["leaf_slap", "nap"]
+    g.use_skill(0)
+    assert c.order is None                                              # no fight, no skills
+    g.make_angry(foe)
+    for _ in range(300):
+        p.health, c.hp = 100, c.max_hp
+        g.update(DT)
+    assert set(c.uses) == {"tackle"}, c.uses
+    button = g.painter.skill_at((200, 520))
+    assert button == 0
+    g.play_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(200, 520)))
+    assert c.order == "leaf_slap"
+    for _ in range(60):
+        p.health, c.hp = 100, c.max_hp
+        g.update(DT)
+    assert c.uses["leaf_slap"] == 1 and c.order is None                 # one click = one skill
+    g.use_skill(7)                                                      # no such skill: nothing happens
+    c.hp, g.time = c.max_hp * 0.1, 0.0
+    assert c.obey(g, 50) == "run"
+    c.order = "nap"
+    assert c.obey(g, 50) == "nap"                                       # but it listens to you
+    settings.WILD_CRITTERS = 9
+
+
+def check_detour():
+    """A guardian right behind its shrine: both sides must walk around it, not wait forever."""
+    random.seed(3)
+    settings.WILD_CRITTERS, settings.AUTO_SKILLS = 0, True
+    g = Game()
+    g.new_game(1, "sproutle")
+    g.check_story = g.check_quests = lambda: None
+    x, y = g.world.shrines["forest"]
+    g.team = [Critter("titanox", 40)]
+    g.travel("island", *g.world.tile_center(x, y + 2))
+    g.challenge("forest")
+    boss = g.wild[0]
+    g.wild = g.boss_fight["critters"] = [boss]
+    boss.x, boss.y = g.world.tile_center(x, y - 2)
+    for _ in range(60):
+        tick(g, 1)
+        g.player.health = 100
+    assert "forest" in g.gems
+    settings.WILD_CRITTERS, settings.AUTO_SKILLS = 9, False
+
+
+def check_shows():
+    """Evolving stops the game for a moment, every element has a show, and weather stays put."""
+    g = Game()
+    g.new_game(1, "sproutle")
+    g.check_story, g.menus = (lambda: None), []
+    g.evolve(g.team[0])
+    phase = g.phase
+    for _ in range(170):                                                # 5.6 seconds: the show is over
+        g.update(DT)
+        g.painter.draw()
+    assert not g.evolving and phase < g.phase < phase + 1
+    g.evolve(g.team[0])
+    g.update(1.1)
+    pygame.event.clear()
+    pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE))
+    g.handle_events()
+    assert not g.evolving                                               # any key skips it
+    g.effects = [[kind, g.player.x, g.player.y, t / 10] for kind in STRONG for t in range(-1, 5)]
+    g.painter.draw()
+    assert set(models.SHOTS_3D) == set(STRONG)
+    g.phase = 100
+    assert g.weather() is None                                          # the first day is always sunny
+    rainy = []
+    for g.day in range(2, 60):
+        falls = [g.weather() for g.phase in range(0, 240, 5)]
+        assert falls == [g.weather() for g.phase in range(0, 240, 5)]
+        rainy.append("rain" in falls)
+    assert 8 < sum(rainy) < 36, sum(rainy)
+    for land, falls in (("snow", "snow"), ("volcano", "embers")):
+        x, y = g.world.shrines[land]
+        g.player.x, g.player.y = g.world.tile_center(x, y + 2)
+        assert g.weather() == falls
+
+
 def check_worlds():
     for seed in range(1, 13):
         w = World(seed)
@@ -141,11 +276,12 @@ def check_worlds():
 
 def tick(g, seconds):
     for _ in range(int(seconds / DT)):
-        g.menus = []                                            # skip story pages
+        g.menus, g.evolving = [], []                            # skip story pages and evolving
         g.update(DT)
 
 
 def check_play():
+    settings.AUTO_SKILLS = True                                 # nobody clicks in this test
     g = Game()
     for starter in STARTERS:
         g.new_game(1, starter)
@@ -159,14 +295,12 @@ def check_play():
     front = (tx + 1, ty)
     g.world.put(front, {"kind": "rock"})
     for _ in range(9):
-        g.hit_wait = 0
         g.hit(front)
     assert g.count("stone") == 0                                # bare hands can't break rock
     g.world.put(front, {"kind": "oak"})
     while g.count("wood") < 20:
         g.world.put(front, {"kind": "oak"})
         for _ in range(9):
-            g.hit_wait = 0
             g.hit(front)
     g.craft("workbench")
     g.craft("wood_pick")
@@ -394,8 +528,13 @@ def check_robot(g, seconds=360):
 
 
 if __name__ == "__main__":
+    random.seed(1)              # the same luck every time, so a failure always means a real bug
     check_data()
     check_farm()
+    check_actions()
+    check_skills()
+    check_shows()
+    check_detour()
     check_worlds()
     check_robot(check_play())
     print("Critter Isle: all good!")

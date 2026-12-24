@@ -57,7 +57,7 @@ See [`lessons/README.md`](lessons/README.md) for the full path from
 
 ## Bonus game: Critter Isle 🐾🏝️
 
-[`games/critter_isle/`](games/critter_isle/README.md) is a very long pixel-art
+[`games/critter_isle/`](games/critter_isle/README.md) is a very long 3D
 adventure: catch and evolve critters, craft, build a house, explore dungeons,
 and find out who stole the island's songs.
 

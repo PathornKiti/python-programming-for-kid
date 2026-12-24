@@ -40,7 +40,7 @@ class FarmLife:
             self.say("You can only dig empty grass or dirt outside.")
             return
         world.put(pos, {"kind": "soil", "wet": False})
-        self.player.swing = 0.22
+        self.player.act("till", 0.3, pos)
 
     def water(self, pos):
         thing = self.world.thing_at(pos) if pos else None
@@ -55,6 +55,7 @@ class FarmLife:
         if not thing or thing["kind"] != "soil":
             self.say("Plant seeds in dug soil (use the Hoe first).")
             return
+        self.player.act("reach", 0.35, pos)
         self.world.put(pos, {"kind": ITEMS[item]["seed"] + "_crop", "age": 0, "wet": thing["wet"]})
         self.take(item)
 
@@ -70,6 +71,7 @@ class FarmLife:
             self.track("dug", crop, amount)
             self.world.put(pos, {"kind": "soil", "wet": False})
         elif self.holding() == "watering_can":
+            self.player.act("water", 0.5, pos)
             self.water(pos)
         else:
             self.say("{} more watered morning(s).".format(CROPS[crop]["days"] - thing["age"]))

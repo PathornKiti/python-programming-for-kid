@@ -59,7 +59,8 @@ HELPERS = {
 }
 
 # ---------------------------------------------------------------
-# MOVES.  Critters choose and use these BY THEMSELVES in a fight!
+# MOVES.  In a fight YOU click the skills of your critter (the 4 newest ones).
+# Wild critters choose by themselves. Everybody can always Tackle.
 #   "power"  how hard it hits
 #   "style"  "touch" = runs up and bonks,  "shoot" = fires from far away,
 #            "burst" = hits every enemy close by
