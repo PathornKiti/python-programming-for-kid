@@ -15,6 +15,7 @@ More KID ZONE files:
     story.py     -- the story, the quests and the ending
     art.py       -- what every critter looks like
     models.py    -- the 3D shapes of everything
+    sound.py     -- every sound and every song
 """
 
 # ---------------------------------------------------------------- 🧍 you
@@ -53,6 +54,10 @@ TORCH_SAFE_TILES = 6        # wild critters stay this far from torches
 
 # ---------------------------------------------------------------- 🌍 world
 WORLD_SIZE = 150            # the island is this many tiles wide
+
+# ---------------------------------------------------------------- 🔊 sound
+MUSIC_VOLUME = 0.45         # 0 = no music, 1 = very loud
+SOUND_VOLUME = 0.6          # 0 = no sounds. (You can also turn both off in the pause menu.)
 
 # ---------------------------------------------------------------- 🖥️ screen
 SCREEN_WIDTH = 960

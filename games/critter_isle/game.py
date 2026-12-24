@@ -31,6 +31,7 @@ from lands import AROUND, DUNGEONS, FINAL_GUARDIAN, LANDS
 from painter import Painter
 from scenes import make_scene
 from settings import TILE
+from sound import SoundBox
 from story import (CHAPTERS, ECHOES, ENDING, JOBS_PER_TALE, LAST_BOSS, LAST_PAGES, QUESTS, SONGS, TALES,
                    chapter_number)
 from world import distance
@@ -76,7 +77,9 @@ class Trainer(Walker):
 
 class Game(FarmLife):
     def __init__(self):
+        SoundBox.get_ready()
         pygame.init()
+        self.sound = SoundBox()
         pygame.display.set_caption("Critter Isle")
         # SCALED: we always paint the same size, and pygame stretches it to fit the window.
         os.environ.setdefault("SDL_RENDER_SCALE_QUALITY", "linear")         # smooth, not blocky
@@ -214,6 +217,7 @@ class Game(FarmLife):
         self.particles, self.floaters, self.rings, self.digging = [], [], [], {}
         self.effects = []
         self.world = self.scene(name)
+        self.sound.play("door")
         self.player.x, self.player.y = x, y
         self.player.swing = 0.0                         # don't finish an old swing in a new place
         self.spawn_wait = 1.0
@@ -268,6 +272,7 @@ class Game(FarmLife):
         self.items[item] = self.count(item) + amount
         self.track("got", item, amount)
         if not quiet:
+            self.sound.play("pickup")
             self.float_text("+{} {}".format(amount, ITEMS[item]["name"]), self.player.x, self.player.y - 44, "gold")
 
     def take(self, item, amount=1):
@@ -449,6 +454,7 @@ class Game(FarmLife):
             best = max(c.level for c in self.squad())
             kills, self.job = self.job["kills"], None
             self.track("did", "job")
+            self.sound.play("quest")
             self.give("coin", 15 + best, quiet=True)
             for c in self.squad():
                 self.give_xp(c, 4 * best * kills)
@@ -465,6 +471,7 @@ class Game(FarmLife):
             if QUESTS[self.quest]["after"]:
                 self.to_read.append((CHAPTERS[max(0, self.chapter)]["title"], QUESTS[self.quest]["after"]))
             self.quest += 1
+            self.sound.play("quest")
             self.say("Quest done! You got " + ", ".join(
                 "{} {}".format(n, ITEMS[i]["name"]) for i, n in gift.items()), "gold")
             for item, amount in gift.items():
@@ -496,6 +503,7 @@ class Game(FarmLife):
                 self.team = self.team[i:] + self.team[:i]
                 c.x, c.y = self.player.x - 14, self.player.y + 4
                 self.poof(c.x, c.y - 10, TYPE_COLOURS[c.type], 14)
+                self.sound.play("cry " + c.species)
                 self.float_text("Go, {}!".format(c.name), c.x, c.y - 44, "good")
                 return
 
@@ -504,7 +512,10 @@ class Game(FarmLife):
             c.hp, c.faint_time = c.max_hp, 0.0
 
     def give_xp(self, critter, amount):
-        for line in critter.gain_xp(amount):
+        news = critter.gain_xp(amount)
+        if news and critter in self.squad():
+            self.sound.play("level")
+        for line in news:
             self.say(line, "gold")
             self.poof(critter.x, critter.y - 16, (255, 226, 110))
         ready = critter.can_evolve()
@@ -515,6 +526,7 @@ class Game(FarmLife):
         old, species = critter.name, critter.species
         critter.evolve()
         self.evolving.append([species, critter.species, 0.0])
+        self.sound.play("evolve")
         self.dex[critter.species] = "caught"
         self.track("evolved", critter.species)
         self.banner = ("{} evolved into {}!".format(old, critter.name), 4.0)
@@ -547,6 +559,8 @@ class Game(FarmLife):
             c.order = move
 
     def show_move(self, critter, move):
+        if "does" in MOVES[move]:
+            self.sound.play(MOVES[move]["does"])            # "heal", "shield" or "boost"
         if move == "tackle":
             return
         if critter.wild and "does" not in MOVES[move]:
@@ -567,11 +581,13 @@ class Game(FarmLife):
                 "vx": (target.x - critter.x) / gap * 250, "vy": (target.y - critter.y) / gap * 250,
                 "colour": TYPE_COLOURS[MOVES[move]["type"]]}
         self.shots.append(shot)
+        self.sound.play("shoot")
         if isinstance(target, Critter):
             target.maybe_dodge(shot)
 
     def land_hit(self, attacker, target, move):
         self.effects.append([MOVES[move]["type"], target.x, target.y, 0.0])
+        self.sound.play(MOVES[move]["type"])
         if target is self.player:
             self.shake = max(self.shake, 0.4)
             self.hurt_player(attacker.damage_to_trainer(move))
@@ -597,6 +613,7 @@ class Game(FarmLife):
             self.defeat(target)
         else:
             target.faint_time = settings.WAKE_UP_SECONDS
+            self.sound.play("faint")
             self.say("{} fainted! It will wake up soon.".format(target.name), "bad")
             if target is self.team[0]:
                 self.next_friend()                      # somebody else jumps in
@@ -605,6 +622,7 @@ class Game(FarmLife):
         """A wild critter lost: everybody learns something, and it gets dizzy."""
         critter.angry = False
         critter.dizzy = DIZZY_SECONDS
+        self.sound.play("cry " + critter.species, 0.7)      # a sad, low voice
         xp = critter.xp_worth()
         if self.boss_fight and self.boss_fight["land"] == "arena":
             xp //= 8                                        # only a practice match
@@ -632,6 +650,7 @@ class Game(FarmLife):
             amount *= 0.5
         p.health -= amount
         p.hurt = 0.2
+        self.sound.play("ouch")
         self.float_text("-{}".format(max(1, int(amount))), p.x, p.y - 40, "bad")
 
     def player_faints(self):
@@ -691,6 +710,8 @@ class Game(FarmLife):
             self.dex.setdefault(species, "seen")
             fighters.append(c)
         self.wild += fighters
+        self.sound.play("boss")
+        self.sound.play("cry " + fighters[0].species, 0.6)
         self.boss_fight = {"land": land, "spot": self.world.tile_center(*spot), "critters": list(fighters)}
         self.banner = ("Fight!" if land == "arena" else "{} wakes up!".format(fighters[0].name), 3.0)
 
@@ -701,6 +722,7 @@ class Game(FarmLife):
 
     def beat_guardian(self):
         land = self.boss_fight["land"]
+        self.sound.play("fanfare")
         self.boss_fight = None
         if land == "star":
             if "star" not in self.gems:
@@ -763,6 +785,7 @@ class Game(FarmLife):
         elif not any(t["target"] is target for t in self.throws):
             self.take(charm)
             self.player.act("throw", 0.3)
+            self.sound.play("throw")
             self.throws.append({"x": self.player.x, "y": self.player.y - 18, "target": target, "charm": charm})
 
     def update_catching(self, dt):
@@ -779,6 +802,7 @@ class Game(FarmLife):
             else:
                 self.throws.remove(throw)
                 target.trapped = True
+                self.sound.play("wobble")
                 chance = target.catch_chance(ITEMS[throw["charm"]]["charm"])
                 self.traps.append({"critter": target, "charm": throw["charm"], "time": 1.5,
                                    "works": random.random() < chance})
@@ -794,6 +818,7 @@ class Game(FarmLife):
             if trap["works"]:
                 self.wild.remove(c)
                 new = self.dex.get(c.species) != "caught"
+                self.sound.play("caught")
                 self.poof(c.x, c.y - 12, (255, 226, 110), 24)
                 self.banner = ("You caught {}!".format(c.name) + ("  New!" if new else ""), 3.0)
                 self.say(self.banner[0], "gold")
@@ -803,6 +828,7 @@ class Game(FarmLife):
                 self.track("tamed_in", self.world.land_at(c.x, c.y))
                 self.add_critter(c)
             else:
+                self.sound.play("pop")
                 self.float_text("Popped out!", c.x, c.y - 40, "bad")
                 if c.awake:
                     self.make_angry(c)
@@ -833,6 +859,7 @@ class Game(FarmLife):
             return
         thing = self.world.thing_at(pos) if pos else None
         soft = thing and THINGS[thing["kind"]].get("tier") == 0         # wood and plants: use an axe
+        self.sound.play("swing")
         self.player.act("hit", HIT_SECONDS, pos, None if self.tier() == 0 else "axe" if soft else "pick")
 
     def hit(self, pos):
@@ -844,6 +871,7 @@ class Game(FarmLife):
         if near:
             target = min(near, key=lambda c: distance(c.x, c.y, *ahead))
             power = TRAINER_HIT[self.tier()]
+            self.sound.play("bonk")
             self.float_text(str(power), target.x, target.y - 28)
             self.hurt_critter(target, power)
             return
@@ -857,13 +885,17 @@ class Game(FarmLife):
             return                                        # don't saw off the branch you sit on!
         if self.tier() < info["tier"]:
             need = next(i for i, d in ITEMS.items() if d.get("tier") == info["tier"])
+            self.sound.play("nope")
             self.float_text("Needs a " + ITEMS[need]["name"], p.x, p.y - 44, "bad")
             return
         power = MINING_POWER[self.tier()] * (2 if self.helper() == "rock" else 1)
         self.digging[pos] = self.digging.get(pos, 0) + power
         x, y = self.world.tile_center(*pos)
         self.poof(x, y - 6, CHIPS.get(thing["kind"], (150, 146, 150) if info["tier"] else (190, 140, 90)), 6)
-        if self.digging[pos] >= info["hp"]:
+        broken = self.digging[pos] >= info["hp"]
+        soft = thing["kind"] in ("bush", "tall_grass", "cactus")
+        self.sound.play("rustle" if soft else "break" if broken else "clink" if info["tier"] else "chop")
+        if broken:
             del self.digging[pos]
             self.world.break_thing(pos)
             double = 2 if self.helper() == "leaf" and info.get("regrow") and thing["kind"] != "rock" else 1
@@ -882,6 +914,7 @@ class Game(FarmLife):
         elif kind == "nest":
             self.heal_team()
             self.player.health = settings.MAX_HEALTH
+            self.sound.play("heal")
             self.say("Everyone feels great!", "good")
         elif kind == "bed":
             self.sleep()
@@ -904,6 +937,7 @@ class Game(FarmLife):
         elif kind == "chest":
             self.world.put(pos, {"kind": "chest_open"})
             self.track("opened", "chest")
+            self.sound.play("treasure")
             for item, amount in thing["loot"].items():
                 self.give(item, amount, quiet=True)
             self.say("Treasure!  " + ", ".join("{} {}".format(n, ITEMS[i]["name"])
@@ -950,6 +984,7 @@ class Game(FarmLife):
             p.health = min(settings.MAX_HEALTH, p.health + info["food"] / 3)
             self.take(item)
             p.act("eat", 0.6)
+            self.sound.play("eat")
             self.float_text("Yum!", p.x, p.y - 44, "good")
         elif "care" in info:
             hurt = [c for c in self.team if c.awake and c.hp < c.max_hp]
@@ -959,6 +994,7 @@ class Game(FarmLife):
             c = min(hurt, key=lambda c: c.hp / c.max_hp)
             c.hp = min(c.max_hp, c.hp + c.max_hp * info["care"])
             self.take(item)
+            self.sound.play("heal")
             self.say("{} feels better!".format(c.name), "good")
         elif "wakes" in info:
             asleep = [c for c in self.team if not c.awake]
@@ -968,6 +1004,7 @@ class Game(FarmLife):
             for c in asleep:
                 c.hp, c.faint_time = c.max_hp * 0.6, 0.0
             self.take(item)
+            self.sound.play("heal")
             self.say("Rise and shine!", "good")
         elif "xp" in info:
             if not self.team[0].awake:
@@ -975,6 +1012,7 @@ class Game(FarmLife):
                 return
             self.take(item)
             self.give_xp(self.team[0], info["xp"] * self.team[0].level)
+            self.sound.play("eat")
             self.say("{} loved the treat!".format(self.team[0].name), "good")
 
     def build(self, item, pos):
@@ -1002,6 +1040,7 @@ class Game(FarmLife):
         world.put(pos, {"kind": kind, "ripe_in": settings.PLANTER_SECONDS} if kind == "planter" else {"kind": kind})
         self.take(item)
         self.track("placed", kind)
+        self.sound.play("place")
 
     def build_cabin(self, pos):
         """A cabin fills 3 x 2 tiles. Its door is on the tile you point at."""
@@ -1017,6 +1056,7 @@ class Game(FarmLife):
         world.put(pos, {"kind": "cabin", "to": "cabin {} {}".format(*pos)})
         self.take("cabin")
         self.track("placed", "cabin")
+        self.sound.play("craft")
         self.say("Your very own cabin! Walk in through the door.", "gold")
 
     def sleep(self):
@@ -1034,6 +1074,7 @@ class Game(FarmLife):
 
     def next_morning(self):
         self.day += 1
+        self.sound.play("morning")
         self.grow_crops()
         self.night, self.phase = False, 0.0
         self.banner = ("Good morning! Day {}".format(self.day), 3.0)
@@ -1047,6 +1088,7 @@ class Game(FarmLife):
             self.take(part, amount)
         self.items[item] = self.count(item) + recipe.get("makes", 1)
         self.track("made", item)
+        self.sound.play("craft")
         self.painter.notice = "Made {}!".format(ITEMS[item]["name"])
 
     def at_station(self, station):
@@ -1139,6 +1181,8 @@ class Game(FarmLife):
                 {"label": "Story Book", "do": lambda: self.open_menu("Story Book", self.book_choices, side=False)},
                 {"label": "Save", "do": lambda: (self.save(), self.close_menus())},
                 {"label": "How to Play", "do": self.open_help},
+                {"label": "Music", "note": "on" if self.sound.music else "off", "do": lambda: self.switch("music")},
+                {"label": "Sounds", "note": "on" if self.sound.effects else "off", "do": lambda: self.switch("effects")},
                 {"label": "Full screen", "note": "F11", "do": self.full_screen},
                 {"label": "Save and go to title", "do": lambda: (self.save(), self.to_title())}]
 
@@ -1293,6 +1337,10 @@ class Game(FarmLife):
             window.size = int(settings.SCREEN_WIDTH * zoom), int(settings.SCREEN_HEIGHT * zoom)
             window.position = pygame.WINDOWPOS_CENTERED
 
+    def switch(self, what):
+        """Turn the music or the sounds on or off."""
+        setattr(self.sound, what, not getattr(self.sound, what))
+
     def full_screen(self):
         try:
             pygame.display.toggle_fullscreen()
@@ -1320,6 +1368,7 @@ class Game(FarmLife):
                 self.menu_event(event)
             elif self.state == "play" and self.evolving:
                 if event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN) and self.evolving[0][2] > 1:
+                    self.sound.stop("evolve")
                     self.evolving.pop(0)                # seen it before? skip it
             elif self.state == "map":
                 if event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN):
@@ -1331,12 +1380,14 @@ class Game(FarmLife):
         menu = self.menus[-1]
         choices = menu["choices"]()
         n = len(choices)
-        menu["index"] = min(menu["index"], n - 1)
+        menu["index"] = before = min(menu["index"], n - 1)
         if event.type == pygame.KEYDOWN:
             if event.key in (pygame.K_UP, pygame.K_w):
                 menu["index"] = (menu["index"] - 1) % n
+                self.sound.play("tick")
             elif event.key in (pygame.K_DOWN, pygame.K_s):
                 menu["index"] = (menu["index"] + 1) % n
+                self.sound.play("tick")
             elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE, pygame.K_e):
                 self.pick(choices[menu["index"]])
             elif event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
@@ -1345,14 +1396,16 @@ class Game(FarmLife):
             menu["index"] = max(0, min(n - 1, menu["index"] - event.y))
         elif event.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
             for i, rect in self.painter.rows:
+                if i < n and rect.collidepoint(event.pos) and i != before:
+                    self.sound.play("tick")
                 if i < n and rect.collidepoint(event.pos):
                     menu["index"] = i
                     if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                         self.pick(choices[i])
                     return
 
-    @staticmethod
-    def pick(choice):
+    def pick(self, choice):
+        self.sound.play("select" if choice.get("on", True) else "nope")
         if choice.get("on", True):
             choice["do"]()
 
@@ -1512,6 +1565,7 @@ class Game(FarmLife):
             self.next_morning()
         else:
             self.night, self.phase = True, 0.0
+            self.sound.play("night")
             self.banner = ("Night falls... stay near the light!", 3.0)
 
     def update_spawns(self, dt):
@@ -1581,6 +1635,8 @@ class Game(FarmLife):
         if getattr(c, "bold", False) and gap < 5 * TILE and self.helper() != "shadow" \
                 and not self.world.near_light(p.x, p.y) and self.world.clear_line(c.x, c.y, p.x, p.y):
             c.angry = True
+            self.sound.play("alert")
+            self.sound.play("cry " + c.species)
             self.float_text("!", c.x, c.y - 40, "bad")
             return
         c.wander(self.world, dt)
@@ -1677,4 +1733,5 @@ class Game(FarmLife):
             self.handle_events()
             self.update(dt)
             self.painter.draw()
+            self.sound.update(self)
             pygame.display.flip()

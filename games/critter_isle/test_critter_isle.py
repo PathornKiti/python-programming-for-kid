@@ -7,7 +7,7 @@ import os
 import random
 import tempfile
 
-os.environ["SDL_VIDEODRIVER"] = "dummy"
+os.environ["SDL_VIDEODRIVER"] = os.environ["SDL_AUDIODRIVER"] = "dummy"
 
 import main  # noqa: E402,F401  (sets up the import paths)
 import pygame  # noqa: E402
@@ -16,6 +16,7 @@ import save_system  # noqa: E402
 save_system.SAVE_FOLDER = tempfile.mkdtemp()        # never touch real saves
 
 import models  # noqa: E402
+import sound  # noqa: E402
 import settings  # noqa: E402
 from art import CRITTER_COLOURS, LOOKS  # noqa: E402
 from critters import CRITTERS, HELPERS, MOVES, STARTERS, STRONG  # noqa: E402
@@ -174,6 +175,37 @@ def check_skills():
     c.order = "nap"
     assert c.obey(g, 50) == "nap"                                       # but it listens to you
     settings.WILD_CRITTERS = 9
+
+
+def check_sound():
+    """Every sound can be made, every song keeps to its scale, and songs come back."""
+    g = Game()
+    assert g.sound.works and sound.SoundBox.choose_song(g) == ("title", 1.0)
+    for name in list(sound.EFFECTS) + ["cry " + s for s in CRITTERS]:
+        assert 0.02 < g.sound.effect(name, 1.0).get_length() < 5, name
+    for name, song in sound.LAND_SONGS.items():
+        for verse in range(4):
+            steps = sound.compose(name, verse)
+            tune = [n for step in steps for who, n, _ in step if who == song["lead"]]
+            assert len(steps) == 64 and len(tune) > 12 and len(set(tune)) > 3, name
+            for who, note, _ in (n for step in steps for n in step if n[0] not in sound.DRUMS):
+                assert 24 <= note <= 100 and (note - song["root"]) % 12 in song["scale"], (name, who, note)
+    assert set(STRONG) <= set(sound.EFFECTS)                            # one for each element
+    g.new_game(1, "sproutle")
+    g.menus = []
+    x, y = g.world.shrines["forest"]
+    g.player.x, g.player.y = g.world.tile_center(x, y + 2)
+    assert g.sound.choose_song(g) == ("forest", sound.QUIET)
+    g.gems.append("forest")
+    assert g.sound.choose_song(g) == ("forest", 1.0)
+    g.sound.update(g)
+    while g.sound.practice:
+        g.sound.update(g)
+    g.sound.next_time = 0
+    g.sound.update(g)
+    assert g.sound.song == "forest" and g.sound.step == 1
+    g.sound.works = False                                               # no speakers: nothing breaks
+    g.sound.play("chop"), g.sound.stop("evolve"), g.sound.update(g)
 
 
 def check_detour():
@@ -524,6 +556,7 @@ def check_robot(g, seconds=360):
         g.handle_events()
         g.update(DT)
         g.painter.draw()
+        g.sound.update(g)
         assert g.team and all(n > 0 for n in g.items.values())
 
 
@@ -534,6 +567,7 @@ if __name__ == "__main__":
     check_actions()
     check_skills()
     check_shows()
+    check_sound()
     check_detour()
     check_worlds()
     check_robot(check_play())

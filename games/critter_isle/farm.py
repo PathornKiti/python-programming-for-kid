@@ -41,6 +41,7 @@ class FarmLife:
             return
         world.put(pos, {"kind": "soil", "wet": False})
         self.player.act("till", 0.3, pos)
+        self.sound.play("dig")
 
     def water(self, pos):
         thing = self.world.thing_at(pos) if pos else None
@@ -48,6 +49,7 @@ class FarmLife:
             self.say("Water the soil or a crop.")
             return
         thing["wet"] = True
+        self.sound.play("pour")
         self.poof(*self.world.tile_center(*pos), (110, 180, 240), 8)
 
     def plant(self, item, pos):
@@ -56,6 +58,7 @@ class FarmLife:
             self.say("Plant seeds in dug soil (use the Hoe first).")
             return
         self.player.act("reach", 0.35, pos)
+        self.sound.play("plant")
         self.world.put(pos, {"kind": ITEMS[item]["seed"] + "_crop", "age": 0, "wet": thing["wet"]})
         self.take(item)
 

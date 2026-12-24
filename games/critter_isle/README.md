@@ -56,6 +56,14 @@ through. Most of that time is fighting and jobs, and the last chapters are longe
 `XP_PER_LEVEL` in `settings.py` changes it: `25` is the full adventure and `2` is
 about 25 hours. `python games/critter_isle/how_long.py` measures it again.
 
+## Sound and pictures (for grown-ups)
+
+There are no sound, music or picture files in this game. `sound.py` calculates every sound
+with plain maths while you play, and the songs are made up by the computer from a scale and
+a seed number. The 3D models are built from balls, tubes and boxes in `models.py`. No
+samples, recordings or existing tunes were used. Turn music or sounds off in the pause menu,
+or set `MUSIC_VOLUME` and `SOUND_VOLUME` in `settings.py` to `0`.
+
 ## Code Quests 🧒
 
 Save the file, start the game again, and see what changed.
@@ -72,7 +80,9 @@ Save the file, start the game again, and see what changed.
 7. **Build in 3D:** in `models.py`, give the `oak` pink leaves, or a hat to the trainer.
    Everything you see is made of balls, tubes and boxes.
 8. **A bigger team:** in `settings.py`, change `SQUAD_SIZE` to `3`. Now three critters come along!
-9. **Tell a story:** in `story.py`, add a page to a chapter, or a new song to `SONGS`.
+9. **Make music:** in `sound.py`, change the `"seed"` of a song in `LAND_SONGS`. That's a brand new
+   tune! Or change the numbers of an effect in `EFFECTS`.
+10. **Tell a story:** in `story.py`, add a page to a chapter, or a new song to `SONGS`.
 
 Did something break? Run `python games/critter_isle/test_critter_isle.py`. It plays the
 game by itself and tells you what is wrong.

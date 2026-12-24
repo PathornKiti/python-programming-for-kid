@@ -12,7 +12,7 @@ import os
 import random
 import tempfile
 
-os.environ["SDL_VIDEODRIVER"] = "dummy"
+os.environ["SDL_VIDEODRIVER"] = os.environ["SDL_AUDIODRIVER"] = "dummy"
 
 import main  # noqa: E402,F401
 import save_system  # noqa: E402
@@ -21,6 +21,7 @@ save_system.SAVE_FOLDER = tempfile.mkdtemp()
 
 import settings  # noqa: E402
 
+settings.MUSIC_VOLUME = settings.SOUND_VOLUME = 0       # ...and no ears
 settings.AUTO_SKILLS = True                             # the robot has no mouse
 from critters import CRITTERS  # noqa: E402
 from fighters import Critter  # noqa: E402
