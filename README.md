@@ -22,66 +22,21 @@ hiding it behind a blinking cursor.
 
 ## Best student journey
 
-A grown-up should do the setup once. After that, the student only needs one
-simple start command.
+Double-click **`START.bat`** (Windows) or **`START.command`** (macOS), then type a
+number to play a game or open the lessons. That is the whole setup.
 
-### 1. Grown-up: install Python manually
+The first start takes a few minutes and needs the internet. If Python is missing,
+it asks before downloading a private copy into this folder. See [`SETUP.md`](SETUP.md).
 
-This project does **not** install Python for you. That keeps the setup safer
-and avoids surprising system changes.
+For the lessons, Jupyter opens in the browser at the `lessons/` folder. Open
+`00_welcome`, then click `00_welcome.ipynb`. Click a code cell, press
+**Shift + Enter**, and follow Py.
 
-1. Download Python 3.10+ from <https://www.python.org/downloads/>.
-2. Install it.
-3. On Windows, tick **Add python.exe to PATH** on the first installer screen.
-4. Close and reopen your terminal after installing Python.
+### One shared toolbox
 
-### 2. Grown-up: run the setup command
-
-Open a terminal in this project folder and run the command for your computer:
-
-| Computer | Setup command | What it does |
-| --- | --- | --- |
-| macOS | `make setup` | Creates `.venv` and installs the lesson tools. |
-| Windows with Make | `make setup` | Creates `.venv` and installs the lesson tools. |
-| Windows without Make | `setup.bat` | Does the same setup without needing Make. |
-| macOS without Make | `./setup.sh` | Checks Python/Make and prints a manual fallback if Make is missing. |
-
-### 3. Student: start the adventure
-
-Use the easiest command for your computer:
-
-| Computer | Start command |
-| --- | --- |
-| macOS | `make start` |
-| Windows with Make | `make start` |
-| Windows without Make | `.venv\Scripts\jupyter notebook lessons` |
-
-Jupyter opens in the browser at the `lessons/` folder. Open `00_welcome`,
-then click `00_welcome.ipynb`. After that, click a code cell, press
-**Shift + Enter**, and follow Py. The same browser page lets the student
-choose the next lesson folder later.
-
-### Manual setup, no bash required
-
-If the helper scripts feel confusing, do these steps by hand.
-
-**macOS Terminal:**
-
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install --upgrade pip
-.venv/bin/pip install -r requirements.txt
-.venv/bin/jupyter notebook lessons
-```
-
-**Windows Command Prompt:**
-
-```bat
-py -3 -m venv .venv
-.venv\Scripts\python -m pip install --upgrade pip
-.venv\Scripts\pip install -r requirements.txt
-.venv\Scripts\jupyter notebook lessons
-```
+The lessons and the games share **one** toolbox: the `.venv` folder at the top
+of the project. START goes through [`launch.py`](launch.py), which builds
+`.venv` if it is missing and updates it when `requirements.txt` changes.
 
 ## Helpful Make commands
 
@@ -89,6 +44,7 @@ py -3 -m venv .venv
 * `make setup` — one-time grown-up setup for macOS or Windows with Make.
 * `make start` — open the `lessons/` folder so the student can choose a lesson.
 * `make game` — play **Ember Woods**, the pixel-art survival game (pygame window).
+* `make critters` — play **Critter Isle**, the critter-catching adventure (pygame window).
 * `make journey` — print the learning path.
 * `make clean` — remove the local `.venv` toolbox and notebook caches.
 
@@ -97,7 +53,13 @@ More setup notes and troubleshooting are in [`SETUP.md`](SETUP.md).
 ## Lesson map
 
 See [`lessons/README.md`](lessons/README.md) for the full path from
-"what is a cell?" to "build your own turtle art."
+"what is a cell?" to "draw your own world."
+
+## Bonus game: Critter Isle 🐾🏝️
+
+[`games/critter_isle/`](games/critter_isle/README.md) is a very long pixel-art
+adventure: catch and evolve critters, craft, build a house, explore dungeons,
+and find out who stole the island's songs.
 
 ## Bonus game: Ember Woods 🔥🌲
 
@@ -107,7 +69,7 @@ hidden behind mist that a campfire upgrade pushes back, lost scouts to
 rescue, clothes, weapons and gear, and save slots. Kids play it, then **hack** it: every rule is
 a variable, list or dictionary they already know from the lessons. Its
 README has eight "Code Quests" that link each lesson to a change in the
-game. Run it with `make game`.
+game. Start it from the START menu, or run `make game`.
 
 ## For grown-ups: design notes
 

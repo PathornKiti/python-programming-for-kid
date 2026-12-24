@@ -1,83 +1,43 @@
 # Setup (for grown-ups)
 
-This is a one-time setup. After this, your kid can open Jupyter and start
-clicking through Py's Python Adventure.
+1. Get the project. If it is a ZIP, **unzip it first** (Windows: right-click → *Extract All*).
+2. Double-click the START file in the project folder:
 
-## Important: Python is manual
+| Computer | Double-click |
+| --- | --- |
+| Windows | **`START.bat`** |
+| macOS | **`START.command`** |
 
-The project helpers do **not** install Python, Homebrew, winget, or other
-system tools. A grown-up installs Python first so nothing surprising changes
-on the computer.
+3. Type a number to pick a game or the lessons.
 
-1. Download Python 3.10+ from <https://www.python.org/downloads/>.
-2. Install it.
-3. On Windows, tick **Add python.exe to PATH** on the first installer screen.
-4. Close and reopen your terminal.
+The first start needs the internet and takes a few minutes. After that it opens straight away.
 
-## Easiest setup
+## Python
 
-From inside this folder:
+If Python 3.10 or newer is already installed, it is used. If not, START asks you first,
+then downloads a private copy (using [uv](https://docs.astral.sh/uv/) from astral.sh)
+into the `.tools` folder of this project. Nothing else on the computer is changed,
+and no administrator password is needed. Deleting the project folder removes it all.
 
-* **macOS or Windows with Make:**
+## Warnings the first time
 
-  ```bash
-  make setup
-  ```
+* **Windows "Windows protected your PC":** click **More info** → **Run anyway**.
+* **macOS "cannot be opened" / "unidentified developer":** open **System Settings →
+  Privacy & Security**, scroll down and click **Open Anyway**. (Older macOS: right-click
+  the file → **Open**.)
+* **macOS "permission denied":** in Terminal, from the project folder: `bash START.command`
 
-* **Windows without Make:** double-click **`setup.bat`**, or run:
+## Skip the menu
 
-  ```bat
-  setup.bat
-  ```
+| | macOS | Windows |
+| --- | --- | --- |
+| Set up only | `./START.command setup` | `START.bat setup` |
+| Lessons | `./START.command lessons` | `START.bat lessons` |
+| Ember Woods | `./START.command game` | `START.bat game` |
+| Critter Isle | `./START.command critters` | `START.bat critters` |
+| Maze Runner | `./START.command maze` | `START.bat maze` |
 
-* **macOS helper check:**
-
-  ```bash
-  ./setup.sh
-  ```
-
-The setup creates a local `.venv` toolbox and installs Jupyter, widgets,
-inline turtle graphics, and canvas tools from `requirements.txt`.
-
-## Start the lessons
-
-* **macOS or Windows with Make:**
-
-  ```bash
-  make start
-  ```
-
-* **Windows without Make:**
-
-  ```bat
-  .venv\Scripts\jupyter notebook lessons
-  ```
-
-* **macOS manual start:**
-
-  ```bash
-  .venv/bin/jupyter notebook lessons
-  ```
-
-## Manual setup, step by step
-
-### macOS Terminal
-
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install --upgrade pip
-.venv/bin/pip install -r requirements.txt
-.venv/bin/jupyter notebook lessons
-```
-
-### Windows Command Prompt
-
-```bat
-py -3 -m venv .venv
-.venv\Scripts\python -m pip install --upgrade pip
-.venv\Scripts\pip install -r requirements.txt
-.venv\Scripts\jupyter notebook lessons
-```
+If you have Make and Python: `make help`.
 
 ## Show your kid how to run a cell
 
@@ -87,16 +47,7 @@ py -3 -m venv .venv
 * Run cells from top to bottom.
 * If something looks broken, use **Restart & Run All** from Jupyter's menu.
 
-## Troubleshooting
+## Something is broken
 
-* **`python3: command not found` on macOS** — install Python from
-  <https://www.python.org/downloads/>, then reopen Terminal.
-* **`py` is not recognized on Windows** — reinstall Python and tick
-  **Add python.exe to PATH**, then reopen Command Prompt.
-* **`make` is not recognized on Windows** — use `setup.bat` and the Windows
-  manual start command instead.
-* **Turtle drawings don't show up** — make sure the cell that says
-  `from ColabTurtlePlus.Turtle import *` ran without a red error first.
-* **Buttons in a quiz don't do anything** — run the cell again; older
-  Jupyter Notebook installs may need widgets enabled, but JupyterLab 4+
-  usually works without extra steps.
+Delete the `.venv` folder (and `.tools` if it exists), then double-click START again.
+They are rebuilt for you.

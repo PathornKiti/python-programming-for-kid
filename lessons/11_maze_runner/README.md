@@ -6,7 +6,7 @@ little knight named Py crawls through **ten dungeons** in its own
 
 ## How to run it
 
-From the project folder, with the setup already done (`make setup`):
+From the project folder:
 
 ```bash
 make maze
@@ -15,10 +15,10 @@ make maze
 Or run it directly:
 
 ```bash
-.venv/bin/python lessons/11_maze_runner/maze_runner.py
+python3 launch.py maze
 ```
 
-(Windows: `.venv\Scripts\python lessons\11_maze_runner\maze_runner.py`)
+(Windows: `py launch.py maze`)
 
 ## Build your program
 

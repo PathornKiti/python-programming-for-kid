@@ -7,7 +7,7 @@ Run it from the project folder:
 
 or directly:
 
-    .venv/bin/python games/ember_woods/main.py
+    python3 launch.py game
 
 Then read README.md in this folder for "Code Quests" -- ways to change
 the game by editing its Python files.

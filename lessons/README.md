@@ -16,9 +16,11 @@ Work through these in order — each one builds on the last.
 | 09 | [Fruit Catcher](09_fruit_catcher/09_fruit_catcher.ipynb) | animation loop, motion, catch/miss scoring | 🍎 Animator | ✅ |
 | 10 | [Memory Match](10_memory_match/10_memory_match.ipynb) | lists, `random.shuffle`, indexing, comparing values | 🧠 Memory Master | ✅ |
 | 11 | [Maze Runner](11_maze_runner/README.md) | drag-and-drop blocks, "repeat" instead of many single steps, `if` / `else` to sense traps and monsters before stepping | 🧩 Maze Solver | ✅ |
-| 12 | Functions as Spells | `def`, reusing code | 🪄 Spellcaster | 🚧 planned |
-| 13 | Lists & the Treasure Chest | lists, indexing, `for` over a list | 📦 Collector | 🚧 planned |
-| 14 | Final Project: Draw Your Own World | free-form turtle + canvas art using everything so far | 🖼️ Python Artist | 🚧 planned |
+| 12 | [Functions as Spells](12_functions_as_spells/12_functions_as_spells.ipynb) | `def`, inputs, `return`; plant a clickable garden | 🪄 Spellcaster | ✅ |
+| 13 | [Lists & the Treasure Chest](13_treasure_chest/13_treasure_chest.ipynb) | `append`, `pop`, indexing, `for` over a list; Treasure Beach game | 📦 Collector | ✅ |
+| 14 | [Creature Cards](14_creature_cards/14_creature_cards.ipynb) | dictionaries; invent a creature and battle a boss | 🐉 Creature Creator | ✅ |
+| 15 | [Dragon Dice](15_dragon_dice/15_dragon_dice.ipynb) | `while` loops; push-your-luck dice game | 🐲 Dragon Tamer | ✅ |
+| 16 | [Final Project: Draw Your Own World](16_draw_your_own_world/16_draw_your_own_world.ipynb) | everything so far, in a world the kid designs | 🖼️ Python Artist | ✅ |
 
 ## Design pattern for new lessons
 
@@ -39,4 +41,6 @@ notebook — see its [README](11_maze_runner/README.md) for how to run it.
 
 **Bonus:** [Ember Woods](../games/ember_woods/README.md) is a pixel-art
 survival game kids can mod as they go. Its "Code Quests" line up with
-lessons 02, 04/07, 05, 10 and 12.
+lessons 02, 04/07, 05, 12, 13 and 14.
+[Critter Isle](../games/critter_isle/README.md) is a long critter-catching
+adventure; its quests go with lessons 02, 04, 05, 13, 14 and 15.

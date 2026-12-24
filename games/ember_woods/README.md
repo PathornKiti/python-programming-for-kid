@@ -14,16 +14,15 @@ away.
 
 **Full macOS and Windows setup: see [SETUP.md](SETUP.md).**
 
-Quick start: double-click **`play_mac.command`** (macOS) or
-**`play_windows.bat`** (Windows) in this folder. The first run sets
-everything up.
+Quick start: double-click **`START.bat`** (Windows) or **`START.command`** (macOS)
+in the main project folder.
 
 From a terminal in the project folder:
 
 | Computer | Command |
 | --- | --- |
-| macOS | `make game` or `.venv/bin/python games/ember_woods/main.py` |
-| Windows | `.venv\Scripts\python games\ember_woods\main.py` |
+| macOS | `make game` or `python3 launch.py game` |
+| Windows | `py launch.py game` |
 
 ## Controls
 
@@ -176,7 +175,7 @@ Open `settings.py`.
 **Ask:** what happens if `FIRE_BURN_PER_SECOND = 0`? What about a
 negative number? Why?
 
-### Quest 2: Recipe Inventor (dictionaries, Lessons 10 → 13) 📦
+### Quest 2: Recipe Inventor (dictionaries, Lesson 14) 📦
 
 Open `recipes.py`.
 
@@ -280,7 +279,7 @@ For kids who have done functions:
 | 02 Variables | Quest 1 |
 | 04 Loops + 07 Pixel Art | Quest 3 |
 | 05 If / else | Quest 4 |
-| 10 Memory Match (lists) | Quest 2, Quest 5, Quest 6 |
-| 12 Functions (planned) | Quest 7, Quest 8 |
+| 13 Lists + 14 Creature Cards (dictionaries) | Quest 2, Quest 5, Quest 6 |
+| 12 Functions | Quest 7, Quest 8 |
 
 Finishing all eight quests is a good **🔥 Ember Keeper** badge moment.

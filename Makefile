@@ -3,36 +3,31 @@ PYTHON ?= python3
 PYTHON_WINDOWS ?= py -3
 
 ifeq ($(OS),Windows_NT)
-	VENV_PYTHON := $(VENV)\Scripts\python.exe
-	VENV_PIP := $(VENV)\Scripts\pip.exe
-	VENV_JUPYTER := $(VENV)\Scripts\jupyter.exe
+	LAUNCH := $(PYTHON_WINDOWS) launch.py
 	RM_VENV := if exist $(VENV) rmdir /s /q $(VENV)
 	PYTHON_CHECK := $(PYTHON_WINDOWS) --version >NUL 2>NUL
-	CREATE_VENV := $(PYTHON_WINDOWS) -m venv $(VENV)
 	ACTIVATE_HINT := $(VENV)\Scripts\activate
 else
-	VENV_PYTHON := $(VENV)/bin/python
-	VENV_PIP := $(VENV)/bin/pip
-	VENV_JUPYTER := $(VENV)/bin/jupyter
+	LAUNCH := $(PYTHON) launch.py
 	RM_VENV := rm -rf $(VENV)
 	PYTHON_CHECK := command -v $(PYTHON) >/dev/null 2>&1
-	CREATE_VENV := $(PYTHON) -m venv $(VENV)
 	ACTIVATE_HINT := source $(VENV)/bin/activate
 endif
 
-.PHONY: help setup check-python notebook lab start activate lesson clean journey maze game
+.PHONY: help setup check-python notebook lab start activate lesson clean journey maze game critters
 
 help:
 	@echo "🐢 Py's Python Adventure"
 	@echo ""
 	@echo "Grown-up first step:"
-	@echo "  make setup      Build the safe lesson toolbox in .venv"
+	@echo "  make setup      Build the toolbox in .venv (shared by lessons and games)"
 	@echo ""
 	@echo "Kid-friendly buttons:"
 	@echo "  make start      Open the lessons in Jupyter Notebook"
 	@echo "  make lesson     Same as make start"
 	@echo "  make maze       Play Lesson 11: Maze Runner (pygame window)"
 	@echo "  make game       Play Ember Woods: forest survival (pygame window)"
+	@echo "  make critters   Play Critter Isle: catch, craft, explore (pygame window)"
 	@echo "  make journey    Show the happy learning path"
 	@echo ""
 	@echo "Other helpers:"
@@ -52,9 +47,7 @@ else
 endif
 
 setup: check-python
-	$(CREATE_VENV)
-	$(VENV_PYTHON) -m pip install --upgrade pip
-	$(VENV_PIP) install -r requirements.txt
+	$(LAUNCH) setup
 	@echo ""
 	@echo "✅ Setup done!"
 	@echo "   Kid start command: make start"
@@ -64,17 +57,20 @@ start: notebook
 
 lesson: notebook
 
-notebook:
-	$(VENV_JUPYTER) notebook lessons
+notebook: check-python
+	$(LAUNCH) lessons
 
-lab:
-	$(VENV_JUPYTER) lab lessons
+lab: check-python
+	$(LAUNCH) lab
 
-maze:
-	$(VENV_PYTHON) lessons/11_maze_runner/maze_runner.py
+maze: check-python
+	$(LAUNCH) maze
 
-game:
-	$(VENV_PYTHON) games/ember_woods/main.py
+game: check-python
+	$(LAUNCH) game
+
+critters: check-python
+	$(LAUNCH) critters
 
 journey:
 	@echo "🐢 Student journey"

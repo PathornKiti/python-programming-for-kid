@@ -2,6 +2,7 @@
 __pycache__/
 *.pyc
 .venv/
+.tools/
 venv/
 .DS_Store
-games/ember_woods/saves/
+games/*/saves/
